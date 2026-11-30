@@ -23,6 +23,32 @@ module ConnectionPoolLifecycleSpec
   end
 
   describe "Connection pool lifecycle" do
+    it "preserves the last connection failure when acquisition retries are exhausted" do
+      with_pool do
+        Lustra::SQL.init(NAME, URL + "?initial_pool_size=0&retry_attempts=1&retry_delay=0")
+        database = Lustra::SQL::ConnectionPool.lifecycle_spec_database(NAME)
+        original = DB::ConnectionRefused.new("connection refused during checkout")
+        attempts = 0
+        database.setup_connection do |connection|
+          connection.close
+          attempts += 1
+          raise original
+        end
+
+        error = expect_raises(DB::PoolRetryAttemptsExceeded) do
+          Lustra::SQL::ConnectionPool.with_connection(NAME) do |_connection|
+            fail "Checkout must fail before yielding"
+          end
+        end
+
+        attempts.should eq(2)
+        error.cause.should be(original)
+
+        # Failed acquisition must release the reservation for this pool name.
+        Lustra::SQL.init(NAME, URL)
+      end
+    end
+
     it "preserves the existing pool if opening the replacement fails" do
       with_pool do
         previous = Lustra::SQL::ConnectionPool.with_connection(NAME) { |connection| connection }
