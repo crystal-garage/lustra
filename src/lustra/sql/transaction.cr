@@ -1,6 +1,18 @@
 require "sync/mutex"
 
 module Lustra::SQL::Transaction
+  private class CommitStatement < PG::Statement
+    def command_tag : String
+      protocol = conn
+      protocol.send_query_message(command)
+      completion = protocol.expect_frame(PQ::Frame::CommandComplete)
+      protocol.expect_frame(PQ::Frame::ReadyForQuery)
+      completion.command
+    rescue e : IO::Error
+      raise DB::ConnectionLost.new(connection, cause: e)
+    end
+  end
+
   # Represents the different transaction isolation levels,
   #   as described in https://www.postgresql.org/docs/9.5/transaction-iso.html
   #
@@ -75,7 +87,7 @@ module Lustra::SQL::Transaction
           callbacks = @@transaction_mutex.synchronize { @@commit_callbacks.delete(cnx) }
 
           unless has_rollback
-            execute(connection, "COMMIT")
+            commit_transaction(connection, cnx)
 
             # Remove the list from the global hash and execute after commit.
             # This prevents the proc from being called twice if a new Lustra
@@ -87,7 +99,26 @@ module Lustra::SQL::Transaction
     end
   end
 
-  # Register a callback function that fires once when SQL `COMMIT` is called.
+  private def commit_transaction(connection_name : String, connection : DB::Connection)
+    tag = begin
+      log_query("COMMIT") { CommitStatement.new(connection, "COMMIT").command_tag }
+    rescue e
+      unless connection.closed?
+        execute(connection_name, "ROLLBACK") rescue connection.close
+      end
+      raise e
+    end
+
+    # PostgreSQL returns a ROLLBACK command tag when COMMIT ends an aborted transaction.
+    if tag == "ROLLBACK"
+      raise Lustra::SQL::Error.new("PostgreSQL rolled back the transaction instead of committing")
+    end
+    unless tag == "COMMIT"
+      raise Lustra::SQL::Error.new("Unexpected PostgreSQL command tag for COMMIT: #{tag}")
+    end
+  end
+
+  # Register a callback that fires once PostgreSQL confirms the commit.
   #
   # This can be used to send email or perform other tasks when you want to be
   # sure the data is committed in the database.
