@@ -49,6 +49,41 @@ module BytesSpec
       message = MessageData.new({message_id: 1_i64, raw: bytes})
 
       JSON.parse(message.to_json)["raw"].as_s.should eq(Base64.strict_encode(bytes))
+      MessageData.from_json(message.to_json).raw.should eq(bytes)
+    end
+
+    it "reads Base64 and null from model JSON" do
+      message = MessageData.from_json(%({"message_id":1,"raw":"AAH/","attachment":null}))
+
+      message.raw.should eq(Bytes[0_u8, 1_u8, 255_u8])
+      message.attachment.should be_nil
+    end
+
+    it "decodes binary values when setting and resetting from JSON::Any" do
+      message = MessageData.new
+      message.set(JSON.parse(%({"raw":"AAH/","attachment":""})))
+      message.raw.should eq(Bytes[0_u8, 1_u8, 255_u8])
+      message.attachment.should eq(Bytes.new(0))
+
+      message.reset(JSON.parse(%({"raw":"AA==","attachment":null})))
+      message.raw.should eq(Bytes[0_u8])
+      message.attachment.should be_nil
+    end
+
+    it "names the column when Base64 input is invalid" do
+      invalid_json = %({"attachment":"===="})
+      error = expect_raises(JSON::SerializableError, "Invalid Base64") do
+        MessageData.from_json(invalid_json)
+      end
+      error.attribute.should eq("attachment")
+
+      parsed = JSON.parse(invalid_json)
+      expect_raises(ArgumentError, "Invalid Base64 for column 'attachment'") do
+        MessageData.new.set(parsed)
+      end
+      expect_raises(ArgumentError, "Invalid Base64 for column 'attachment'") do
+        MessageData.new.reset(parsed)
+      end
     end
 
     it "serializes non-byte slices as JSON arrays" do

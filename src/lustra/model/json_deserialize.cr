@@ -22,7 +22,12 @@ macro columns_to_instance_vars
     include JSON::Serializable
 
     {% for name, settings in COLUMNS %}
-      @[JSON::Field(presence: true)]
+      {% converter = Lustra::Model::Converter::CONVERTERS[settings[:converter]] %}
+      {% if converter && converter.resolve == Lustra::Model::Converter::BytesConverter %}
+        @[JSON::Field(presence: true, converter: Lustra::Model::Converter::BytesConverter)]
+      {% else %}
+        @[JSON::Field(presence: true)]
+      {% end %}
       getter {{ name.id }} : {{ settings[:type] }} {% unless settings[:type].resolve.nilable? %} | Nil {% end %}
       @[JSON::Field(ignore: true)]
       getter? {{ name.id }}_present : Bool
