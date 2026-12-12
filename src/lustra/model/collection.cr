@@ -99,6 +99,7 @@ require "../sql/fragment_scanner"
 # By default, Lustra maps these Crystal types through converters:
 #
 # - `String` => `text`
+# - `Bytes` => `bytea`
 # - `Int8`, `Int16`, `Int32`, `Int64`, `Float32`, `Float64`, `BigDecimal` => PostgreSQL numeric types
 # - `Bool` => `boolean`
 # - `Time` => `timestamp without timezone or text`

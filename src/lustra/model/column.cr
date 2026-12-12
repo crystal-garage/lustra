@@ -51,11 +51,17 @@ class Lustra::Model::Column(T, C)
   end
 
   def reset_convert(x)
-    reset C.to_column(x)
+    reset convert_value(x)
   end
 
   def convert=(x)
-    set C.to_column(x)
+    set convert_value(x)
+  end
+
+  private def convert_value(x)
+    C.to_column(x)
+  rescue Lustra::Model::Converter::BytesConverter::InvalidBase64Error
+    raise ArgumentError.new("Invalid Base64 for column '#{@name}'")
   end
 
   def set(x : T?)

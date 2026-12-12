@@ -154,7 +154,11 @@ end
 
 struct Slice(T)
   def to_json(json : JSON::Builder)
-    json.string(Base64.strict_encode(to_s))
+    {% if T == UInt8 %}
+      json.string(Base64.strict_encode(self))
+    {% else %}
+      to_a.to_json(json)
+    {% end %}
   end
 end
 

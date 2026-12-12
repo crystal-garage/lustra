@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Added `Bytes` model columns for PostgreSQL `bytea`, including nullable columns, binary predicates, and Base64 JSON input and output.
 - Added `PG::Range` columns for integer, numeric, and timestamp values, preserving empty values, unbounded ends, and inclusive/exclusive bounds. Native Crystal ranges and PostgreSQL range strings are accepted as input.
 - Added expression `after?` and `before?` predicates for readable greater-than and less-than comparisons between SQL expressions or literal values.
 - `JSON::Any` model columns now accept JSON-serializable Crystal collections such as hashes, arrays, and named tuples.
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Missing primary key errors now retain essential setup guidance in release builds.
 
 ### Fixed
+- Calling `to_json` directly on a byte slice now encodes its raw bytes as Base64. Other slice types now serialize as JSON arrays.
 - `after_commit` callbacks now run only after PostgreSQL confirms the commit. If PostgreSQL rolls back an aborted transaction at commit time, Lustra raises `Lustra::SQL::Error`.
 - Adding an `OR` condition to a copied query's `WHERE` or `HAVING` group now leaves the original filter intact.
 - Through-association ordering now supports source expressions such as correlated subqueries, preserving deduplication, pagination, and plucking.
