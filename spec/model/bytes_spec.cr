@@ -27,7 +27,7 @@ module BytesSpec
   describe "PostgreSQL bytea columns" do
     it "round-trips binary values and preserves the difference between empty and null" do
       with_messages_table do
-        bytes = Bytes.new(256) { |i| i.to_u8 }
+        bytes = Bytes.new(256, &.to_u8)
         empty = Bytes.new(0)
         message = MessageData.create!(message_id: 1_i64, raw: bytes, attachment: nil)
 
