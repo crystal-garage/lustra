@@ -161,8 +161,8 @@ PostgreSQL's describe protocol without executing the query.
 ## PostgreSQL Binary Columns
 
 Use `Bytes` for a PostgreSQL `bytea` column or `Bytes?` for a nullable column.
-Model JSON reads and writes binary values as standard Base64 strings with padding
-when required. Use JSON `null` for a nullable binary column.
+Model JSON reads and writes binary values as standard Base64 strings with `=`
+padding. Use JSON `null` for a nullable binary column.
 
 Assign a new `Bytes` value. Lustra does not save in-place changes.
 
