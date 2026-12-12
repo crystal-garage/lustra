@@ -88,7 +88,7 @@ class Lustra::Expression
 
   alias AvailableLiteral = Int8 | Int16 | Int32 | Int64 | Float32 | Float64 |
                            UInt8 | UInt16 | UInt32 | UInt64 |
-                           Literal | String | Symbol | Time | Bool?
+                           Literal | String | Bytes | Symbol | Time | Bool?
 
   # A fast way to call `self.safe_literal`
   # See `safe_literal(x : _)`
@@ -114,6 +114,11 @@ class Lustra::Expression
   # :nodoc:
   def self.safe_literal(x : String) : String
     {"'", x.gsub('\'', "''"), "'"}.join
+  end
+
+  # :nodoc:
+  def self.safe_literal(x : Bytes) : String
+    "pg_catalog.decode('#{x.hexstring}', 'hex')"
   end
 
   # :nodoc:
