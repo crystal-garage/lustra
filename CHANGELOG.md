@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Missing primary key errors now retain essential setup guidance in release builds.
 
 ### Fixed
+- `after_commit` callbacks now run only after PostgreSQL confirms the commit. If PostgreSQL rolls back an aborted transaction at commit time, Lustra raises `Lustra::SQL::Error`.
+- Adding an `OR` condition to a copied query's `WHERE` or `HAVING` group now leaves the original filter intact.
 - Through-association ordering now supports source expressions such as correlated subqueries, preserving deduplication, pagination, and plucking.
 - Through associations now support ordering by target columns and selected aliases before the primary key, preserving deduplication and pagination.
 - Ordered through-association plucks now evaluate expressions in source scope and preserve grouping aliases and positions while discarding unused selections.
