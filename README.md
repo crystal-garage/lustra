@@ -158,6 +158,16 @@ For ordered through associations with raw SQL projections, `to_sql` may require
 a live database connection to resolve output column names. Lustra uses
 PostgreSQL's describe protocol without executing the query.
 
+## PostgreSQL Binary Columns
+
+Use `Bytes` for a PostgreSQL `bytea` column or `Bytes?` for a nullable column.
+Model JSON represents binary values as Base64 strings.
+
+Assign a new `Bytes` value. Lustra does not save in-place changes.
+
+Lustra writes binary values into the SQL text as hexadecimal. Each byte uses
+two hex characters, so large files create SQL statements roughly twice their size.
+
 ## PostgreSQL Ranges
 
 Declare range columns using `PG::Range(T)`, for example

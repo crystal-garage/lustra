@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Missing primary key errors now retain essential setup guidance in release builds.
 
 ### Fixed
+- JSON serialization now encodes the contents of byte slices as Base64 and represents other slices as JSON arrays.
 - `after_commit` callbacks now run only after PostgreSQL confirms the commit. If PostgreSQL rolls back an aborted transaction at commit time, Lustra raises `Lustra::SQL::Error`.
 - Adding an `OR` condition to a copied query's `WHERE` or `HAVING` group now leaves the original filter intact.
 - Through-association ordering now supports source expressions such as correlated subqueries, preserving deduplication, pagination, and plucking.

@@ -27,7 +27,7 @@ module BytesSpec
   describe "PostgreSQL bytea columns" do
     it "round-trips binary values and preserves the difference between empty and null" do
       with_messages_table do
-        bytes = Bytes[0_u8, 39_u8, 92_u8, 128_u8, 255_u8]
+        bytes = Bytes.new(256) { |i| i.to_u8 }
         empty = Bytes.new(0)
         message = MessageData.create!(message_id: 1_i64, raw: bytes, attachment: nil)
 
@@ -42,6 +42,17 @@ module BytesSpec
         found.raw.should eq(empty)
         found.attachment.should eq(bytes)
       end
+    end
+
+    it "serializes the raw bytes as a Base64 JSON string" do
+      bytes = Bytes[0_u8, 1_u8, 255_u8]
+      message = MessageData.new({message_id: 1_i64, raw: bytes})
+
+      JSON.parse(message.to_json)["raw"].as_s.should eq(Base64.strict_encode(bytes))
+    end
+
+    it "serializes non-byte slices as JSON arrays" do
+      Int32.slice(1, 2, 3).to_json.should eq("[1,2,3]")
     end
 
     it "reads back a stored PNG file byte for byte" do
