@@ -8,110 +8,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Added `Bytes` model columns for PostgreSQL `bytea`, including nullable columns, binary predicates, and Base64 JSON input and output.
-- Added `PG::Range` columns for integer, numeric, and timestamp values, preserving empty values, unbounded ends, and inclusive/exclusive bounds. Native Crystal ranges and PostgreSQL range strings are accepted as input.
-- Added expression `after?` and `before?` predicates for readable greater-than and less-than comparisons between SQL expressions or literal values.
-- `JSON::Any` model columns now accept JSON-serializable Crystal collections such as hashes, arrays, and named tuples.
-- Added `Model#modified?` for checking whether a new or changed model requires database persistence.
-- Added a typed `Collection#sum` overload for returning PostgreSQL aggregate results in an explicitly requested Crystal type.
-- Added `Model.insert` and `Model.insert_all` for PostgreSQL inserts with duplicate skipping, affected-row counts, and typed `RETURNING` results.
-- Added `Model.upsert` and `Model.upsert_all` for PostgreSQL `ON CONFLICT` inserts, with affected-row counts, typed `RETURNING` results, and `on_duplicate: :update` or `:skip`.
-- Added custom `Model.upsert` and `Model.upsert_all` conflict updates with `Lustra::SQL.unsafe`.
-- Added PostgreSQL `RETURNING` support to bulk updates and deletes, including typed results from `Collection#update_all` and `Collection#delete_all`.
-- Added `where.associated(:association)` and `where.missing(:association)` relation filters for querying records with or without associated rows.
-- Added `with_count(:association)` for selecting related record counts without loading the associated records.
-- Added polymorphic `has_many ..., as:` associations backed by `<name>_id` and `<name>_type` columns.
-- Added polymorphic `belongs_to ..., polymorphic: true` associations for explicit union target types, including `with_<association>` eager loading.
-- Added concrete `belongs_to ..., polymorphic_type:` aliases for joining and eager loading one polymorphic target type through a shared foreign key.
 
-### Deprecated
-- Deprecated expression `between(a, b)` in favor of the predicate-style `between?(a, b)`.
+- `Bytes` model columns support PostgreSQL `bytea`, nullable values, binary predicates, and Base64 JSON input and output.
+- `PG::Range` model columns support integer, numeric, and timestamp ranges. They accept Crystal ranges and PostgreSQL range strings and preserve empty ranges, unbounded ends, and bound inclusivity.
+- `JSON::Any` model columns accept JSON-serializable Crystal collections such as hashes, arrays, and named tuples.
+- `Model.insert`, `insert_all`, `upsert`, and `upsert_all` support affected-row counts and typed `RETURNING` results. Inserts can skip duplicates. Upserts support updating, skipping, or supplying a custom conflict update with `Lustra::SQL.unsafe`.
+- `Collection#update_all` and `Collection#delete_all` accept typed PostgreSQL `RETURNING` projections.
+- Associations support polymorphic `has_many ..., as:`, union targets in `belongs_to ..., polymorphic: true`, and concrete aliases with `polymorphic_type:`. Polymorphic associations support eager loading.
+- Queries can filter by association presence with `where.associated` and `where.missing`, and select related record counts with `with_count`.
+- Added typed `Collection#sum`, the `Model#modified?` persistence check, and the `after?` and `before?` expression predicates.
 
 ### Changed
-- The minimum supported Crystal version is now 1.21.0.
-- Lustra connection pools now default to `prepared_statements_cache=false` to avoid retaining a statement for every distinct SQL string containing literal values. Explicit URL settings are preserved; use `prepared_statements_cache=true` to opt in to caching.
-- `Collection#to_a` now avoids allocating and copying an intermediate model array.
-- SQL query errors now include the original exception type in their message, including when the original exception has no message.
-- `Collection#delete_all` now returns the number of affected rows instead of the collection.
-- Unknown association errors now include available association names and operation-specific correction guidance.
-- Read-only model save errors now explain that read-only models commonly map database views or system catalogs.
-- Association append and unlink errors now explain that the operation requires a writable association collection.
-- Missing primary key errors now retain essential setup guidance in release builds.
 
-### Fixed
-- Calling `to_json` directly on a byte slice now encodes its raw bytes as Base64. Other slice types now serialize as JSON arrays.
-- `after_commit` callbacks now run only after PostgreSQL confirms the commit. If PostgreSQL rolls back an aborted transaction at commit time, Lustra raises `Lustra::SQL::Error`.
-- Adding an `OR` condition to a copied query's `WHERE` or `HAVING` group now leaves the original filter intact.
-- Through-association ordering now supports source expressions such as correlated subqueries, preserving deduplication, pagination, and plucking.
-- Through associations now support ordering by target columns and selected aliases before the primary key, preserving deduplication and pagination.
-- Ordered through-association plucks now evaluate expressions in source scope and preserve grouping aliases and positions while discarding unused selections.
-- Ordered through associations now reject duplicate output names before loading models, with guidance to use unique aliases.
-- Built-in aggregates now accept `Lustra::SQL::Column` for source expressions in wrapped queries, except with plain `DISTINCT`.
-- Reused eager-loaded model queries now refresh their association caches on each execution.
-- Model queries now honor explicit `use_connection` overrides, and `Model.import` uses the model's configured schema.
-- Failed create callbacks now restore the model's column and persistence state, allowing rolled-back inserts to be retried.
-- Cached `belongs_to` parents now respect changed foreign keys and polymorphic types, and assigning `nil` clears nullable associations without restoring the previous parent on save.
-- `update_column` and `update_columns` now apply column converters before writing to the database, including Crystal collections assigned to `JSON::Any` columns, while continuing to skip validations, callbacks, and timestamp updates.
-- `count` now removes unnecessary ordering from a query copy, avoiding extra database sorts while preserving ordering for limits, offsets, and `DISTINCT ON`.
-- Named window declarations now quote their identifiers, supporting reserved words and mixed-case names.
-- `exists?` now returns `false` for queries with `LIMIT 0`.
-- `count` now counts the rows produced by the full SELECT, preserving aggregate projections and grouping by selected aliases or column positions.
-- Aggregate subqueries now preserve ordering, so `SUM`, `MIN`, `MAX`, and `AVG` use the intended rows with limits, offsets, and `DISTINCT ON`.
-- Plain CTE names are now quoted, supporting reserved words and preserving mixed case. Raw declarations such as `items(id)` remain supported.
-- Named-tuple SELECT and FROM aliases are now quoted as identifiers, preserving mixed case and supporting reserved words without changing raw SQL fragments.
-- Block-based `on_conflict` index predicates now preserve an explicitly supplied column or expression target. Missing targets and named-constraint targets are rejected; update conditions remain supported through `do_update.where`.
-- Nonfinite `Float32` and `Float64` values (`Infinity`, `-Infinity`, and `NaN`) now render as quoted SQL literals, allowing inserts and predicates to use PostgreSQL's special floating-point values.
-- JSONB any/all key predicates and SQL helpers now type empty key arrays as `text[]`, preventing PostgreSQL type errors while preserving SQL NULL behavior.
-- `in_order_of` now leaves the query unchanged when given an empty value list, instead of generating an invalid `CASE` expression.
-- Unary negation now parenthesizes its operand, preventing nested negation and negative literals from generating SQL comments (`--`).
-- Scalar subqueries interpolated into SQL placeholders now render as parenthesized SQL instead of Crystal tuple representations.
-- Window queries now emit the `WINDOW` keyword, separate multiple declarations with commas, and place the clause after `GROUP BY` and `HAVING`, producing valid PostgreSQL queries.
-- Synchronize connection-pool state, transaction callbacks, and savepoint IDs across parallel execution contexts. Nested calls retain their fiber-owned connection, and pool replacement cannot race with checkout. Database operations and callbacks run outside the shared-state locks.
-- Pagination now rejects nonpositive page sizes before modifying or counting the query. Offset and page calculations use Int64 integer arithmetic, avoiding Int32 overflow and floating-point rounding for large result sets.
-- Cursor iteration now closes its cursor on completion, early exit, or callback failure, including inside an outer transaction. Nonpositive batch sizes are rejected before query execution, and cleanup preserves the original iteration error.
-- Model inserts skipped by conflict handling now return `false` from `save` and `save_with_associations`, or raise `Model::InvalidError` from `save!`. Skipped models retain their pending state, remain unpersisted, and do not run successful-create or successful-save callbacks.
-- Persisted `increment!` and `decrement!` now use `UPDATE ... RETURNING` to refresh the counter in one query, preserving unrelated pending edits and returning the value from that update.
-- Corrected `Migration::Manager#max_version` to return `Int64?`, matching the migration UID it computes.
-- Reinitializing a connection name now closes its previous idle pool and rejects replacement while connections are active or being acquired. Failure to open a replacement preserves the existing pool.
-- Failed transaction setup now clears transaction state. Connection-pool retries are limited to checkout; connection loss after checkout propagates without replaying queries, transaction bodies, or application side effects.
-- Association joins, `where.associated`, `where.missing`, and `with_count` now honor related models' schemas, including through tables, instead of resolving same-named tables through the search path.
-- View recreation now drops dependents before their dependencies, detects dependency cycles, and uses schema-qualified names when dropping views. Materialized views now use valid creation and deletion SQL.
-- Rolling back a savepoint now discards its `after_commit` callbacks, including callbacks from released nested savepoints, while preserving callbacks for committed work.
-- Duplicated queries now have independent hook lists; eager loading uses each copy's filters and association cache. Duplicated association collections preserve foreign-key defaults, autosave, append, and unlink behavior.
-- Insert `execute` (including `RETURNING`) and `execute_and_count` now honor `use_connection` unless an explicit connection override is supplied.
-- Transactions now default explicitly to `READ COMMITTED`, correcting the unintended Serializable default introduced by the isolation-level fix. Explicit `Serializable` and `RepeatableRead` requests still use their requested isolation levels. Serialization failures require retrying the entire transaction; Lustra does not automatically retry them.
-- `increment!`, `decrement!`, `update_column`, and `update_columns` now preserve unrelated unsaved changes, clearing dirty state only for the columns they persist.
-- Bulk inserts now align values by the first row's column names and reject rows with mismatched columns, preventing reordered keys from writing values to the wrong columns.
-- Model lifecycle transactions now use the model's connection, so callback failures roll back creates, updates, and destroys on named connections.
-- `belongs_to` associations using both `counter_cache` and `touch: true` now combine their parent counter and timestamp changes into one atomic `UPDATE` when a child is created.
-- Appending a persisted record to a direct `has_many` association now persists the changed foreign key.
-- Creating a record through a direct `has_many` association no longer performs a redundant second save or opens an empty transaction.
-- Collection-based `build`, `create`, and `create!` now pass non-SQL attribute values through model converters, including Crystal collections assigned to `JSON::Any` columns.
-- `Collection#find_or_create` no longer saves or re-appends an unchanged existing record after finding it, avoiding empty transactions and redundant association queries.
-- `Collection#ids` now preserves computed selections required by ordering and pagination.
-- Eager loading now preserves computed aliases, filters, ordering, limits, and offsets while keeping association key subqueries single-column.
-- Transactions and savepoints now execute `BEGIN`, `COMMIT`, and `ROLLBACK` on the selected named connection.
-- Cursor fetching, bulk updates and deletes, wrapped aggregates, existence checks, counter caches, and increment reloads now preserve the model or query connection.
-- `Collection#first` and `Collection#last` now restore the collection's ordering and limit after fetching while preserving eager-loading constraints.
-- Collection index and range accessors now restore their offset and limit after fetching while preserving eager-loading constraints.
-- Collection finders now restore filters and model-building attributes after fetching while preserving eager-loading constraints.
-- Low-level `fetch_first` and `first` queries now restore their original limit after fetching.
-- Counter updates now use escaped query expressions, support string primary keys safely, and reject nonnumeric increment and decrement amounts.
-- `Collection#create!` now raises `Lustra::Model::InvalidError` for invalid NamedTuple input, matching its keyword-argument overload.
-- Non-persisting `increment` and `decrement` now use the model's current in-memory value without querying the database.
-- Zero-argument `Lustra::SQL.insert` now supports fluent query construction with `into`.
+- The minimum supported Crystal version is 1.21.0. The `pg` dependency now tracks the `crystal-pg` master branch.
+- `Collection#delete_all` returns the number of deleted rows. `Migration::Manager#max_version` returns the highest migration UID as `Int64?`.
+- Transactions explicitly default to `READ COMMITTED`, regardless of the PostgreSQL session default. Explicit `REPEATABLE READ` and `SERIALIZABLE` requests use the requested isolation level.
+- Connection pools disable prepared statement caching by default because Lustra renders values into query text. Set `prepared_statements_cache=true` in the connection URL to enable it.
+- `increment` and `decrement` use the in-memory value. The persisted variants, `increment!` and `decrement!`, write the counter and retrieve its new value in one query. All four accept numeric amounts.
+- Calling `to_json` directly on a byte slice encodes its raw bytes as Base64. Other slice types serialize as JSON arrays.
+- `Collection#to_a` avoids an intermediate model array. Direct `has_many` creation and `find_or_create` on an existing record avoid redundant writes. A `belongs_to` configured with both `counter_cache` and `touch: true` updates both in one statement when creating a child.
+- SQL execution errors include the original exception type. Model errors give more specific guidance for missing primary keys, read-only models, unknown associations, and relation mutations.
 
-### Maintenance
-- Deduplicated internal condition-node construction for `where`, `not`, `or`, and `having` queries without changing generated SQL.
-- Deduplicated internal OR-clause grouping for `where` and `having` queries without changing generated SQL.
-- Deduplicated internal row handling for `InsertQuery#values` without changing accepted inputs or generated SQL.
-- Deduplicated model construction between normal collection iteration and cursor iteration.
-- Deduplicated the internal direct column-update workflow without changing public overloads or persistence behavior.
+### Deprecated
+
+- Use `between?` in place of the deprecated expression method `between`.
 
 ### Removed
-- Removed the unfinished `QueryCache#fetch` method and the unused `CLI::Generator` registry (`Record`, `generators`, `add`, `[]`, and `[]?`). Built-in generators continue to use Admiral subcommand registration.
-- Removed the unused internal `Lustra::Expression::Node::NotBetween` node; negate `between?` expressions with `not(...)`.
-- Removed deprecated condition-based `Collection#find` and `Collection#find!` overloads; use `find_by` and `find_by!` instead.
+
+- Removed the deprecated condition-based `Collection#find` and `Collection#find!` overloads. Use `find_by` and `find_by!` for conditions. Primary-key lookup still uses `find` and `find!`.
+
+### Fixed
+
+- Named connections are honored by model queries and callbacks, transactions and savepoints, inserts, cursor reads, bulk writes, aggregates, existence checks, and counters. Imports and association queries use the models' configured schemas.
+- Concurrent fibers retain their own checked-out connections and transaction callbacks. Reinitializing a pool closes its idle predecessor and rejects replacement while connections are in use or being acquired. Connection retries cover checkout only, so connection loss cannot replay transaction bodies or writes.
+- Failed transaction setup clears the local transaction state. `after_commit` runs only after PostgreSQL confirms the commit, and a server-side rollback at commit time raises `Lustra::SQL::Error`. Rolling back to a savepoint discards callbacks registered for the reverted work.
+- Cursor reads close the cursor on completion, early exit, and callback failure. Cursor batch sizes and pagination page sizes must be positive. Pagination uses integer arithmetic for large offsets and counts.
+- Skipped inserts leave the model unpersisted with its pending values and skip success callbacks. `save` and `save_with_associations` return `false`, while `save!` raises `Lustra::Model::InvalidError`. A rolled-back create callback restores the model state so the insert can be retried.
+- Model builders and direct column updates apply column converters. Direct updates and persisted counter operations preserve unrelated unsaved changes. Counter writes handle string primary keys safely.
+- Changing a `belongs_to` key or polymorphic type invalidates a cached parent, and assigning `nil` clears a nullable association. Appending a persisted record to a direct `has_many` saves the new foreign key.
+- Through associations deduplicate targets while ordering and paginating by target columns, selected aliases, or source expressions. Ordered plucks preserve grouping and resolve fields in the source query. Ambiguous output names raise an error.
+- Reused eager-loaded queries refresh their association caches. Eager loading and `Collection#ids` preserve computed selections needed by the query. Copied queries have independent hooks and `OR` predicates, and copied association collections retain their write behavior.
+- Collection finders, accessors, and low-level first-row queries restore temporary filters, ordering, limits, and offsets after fetching. The NamedTuple overload of `Collection#create!` raises `Lustra::Model::InvalidError` on failure.
+- `count` counts the selected rows while preserving grouping and projections, and removes ordering that does not affect the result. Aggregates preserve the row selection made by limits, offsets, and `DISTINCT ON`, and accept `Lustra::SQL::Column` for source expressions where projection changes are supported. `exists?` respects `LIMIT 0`.
+- Window clauses render in the correct position and quote named windows. Structured SELECT and FROM aliases and plain CTE names are quoted. Scalar subqueries interpolate as parenthesized SQL.
+- Bulk inserts align values by column name and reject mismatched rows. The zero-argument insert builder supports fluent `into` and valid default inserts. Block-based conflict predicates retain explicit index targets.
+- SQL expressions render nonfinite floats and nested negation correctly. JSONB key operators handle empty arrays, and empty `in_order_of` lists preserve the existing order.
+- View recreation drops dependents first, detects dependency cycles, and honors schema names. Materialized view creation and deletion generate valid SQL.
 
 ## [v0.18.3] - 2026-06-11
 
