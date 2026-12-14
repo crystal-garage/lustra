@@ -31,6 +31,26 @@ module ConflictSkippedSpec
   end
 
   describe "Conflict-skipped model saves" do
+    it "runs after(:save) once per successful create or update" do
+      with_account do |account|
+        account.save_callbacks.should eq(1)
+        account.name = "Updated"
+        account.save.should be_true
+        account.save_callbacks.should eq(2)
+        account.name = "Updated again"
+        account.save_with_associations.should be_true
+        account.save_callbacks.should eq(3)
+      end
+    end
+
+    it "skips after(:save) when validation fails" do
+      with_account do
+        invalid = Account.new
+        invalid.save.should be_false
+        invalid.save_callbacks.should eq(0)
+      end
+    end
+
     it "returns false when DO NOTHING skips the insert" do
       with_account do
         skipped = Account.new({email: "same@example.com", name: "Skipped"})
@@ -95,6 +115,7 @@ module ConflictSkippedSpec
         inserted.persisted?.should be_true
         inserted.name_column.changed?.should be_false
         inserted.create_callbacks.should eq(1)
+        inserted.save_callbacks.should eq(1)
         Account.find!(inserted.id).name.should eq("Inserted")
       end
     end
@@ -110,6 +131,7 @@ module ConflictSkippedSpec
         updated.id.should eq(existing.id)
         updated.name.should eq("Updated")
         updated.name_column.changed?.should be_false
+        updated.save_callbacks.should eq(1)
         Account.find!(existing.id).name.should eq("Updated")
       end
     end

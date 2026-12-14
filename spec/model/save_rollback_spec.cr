@@ -2,19 +2,19 @@ require "../spec_helper"
 require "../data/example_models"
 
 module SaveRollbackSpec
-  def self.fail_next_create(employee : Employee, &)
+  def self.fail_next_callback(employee : Employee, event : Symbol, &)
     fail_next = true
     callback = ->(model : Lustra::Model) do
       if model.same?(employee) && fail_next
         fail_next = false
-        raise "after_create failed"
+        raise "after_#{event} failed"
       end
       nil
     end
-    Employee.after(:create, &callback)
+    Employee.after(event, &callback)
     yield
   ensure
-    Lustra::Model::EventManager::EVENT_CALLBACKS[{Employee.name, :after, :create}]?.try(&.delete(callback))
+    Lustra::Model::EventManager::EVENT_CALLBACKS[{Employee.name, :after, event}]?.try(&.delete(callback))
   end
 
   describe "model state after a save callback rolls back" do
@@ -24,7 +24,7 @@ module SaveRollbackSpec
       employee = Employee.new({name: "Original"})
       employee.name = "John"
 
-      fail_next_create(employee) do
+      fail_next_callback(employee, :create) do
         expect_raises(Exception, "after_create failed") { employee.save! }
 
         Employee.query.count.should eq(0)
@@ -38,11 +38,36 @@ module SaveRollbackSpec
       Lustra::SQL.execute("DROP TABLE employees")
     end
 
+    it "can retry an insert and an update when after(:save) raises" do
+      Lustra::SQL.execute("CREATE TABLE employees (id serial PRIMARY KEY, name text NOT NULL)")
+      employee = Employee.new({name: "John"})
+
+      fail_next_callback(employee, :save) do
+        expect_raises(Exception, "after_save failed") { employee.save! }
+        Employee.query.count.should eq(0)
+        employee.persisted?.should be_false
+        employee.id_column.defined?.should be_false
+        employee.save!
+      end
+
+      employee.name = "Jane"
+      fail_next_callback(employee, :save) do
+        expect_raises(Exception, "after_save failed") { employee.save! }
+        Employee.find!(employee.id).name.should eq("John")
+        employee.persisted?.should be_true
+        employee.name_column.changed?.should be_true
+        employee.save!
+        Employee.find!(employee.id).name.should eq("Jane")
+      end
+    ensure
+      Lustra::SQL.execute("DROP TABLE employees")
+    end
+
     it "inserts a new record when retrying a rolled-back save" do
       Lustra::SQL.execute("CREATE TABLE employees (id serial PRIMARY KEY, name text NOT NULL)")
       employee = Employee.new({name: "John"})
 
-      fail_next_create(employee) do
+      fail_next_callback(employee, :create) do
         expect_raises(Exception, "after_create failed") { employee.save! }
         Employee.query.count.should eq(0)
 

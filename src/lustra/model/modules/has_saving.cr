@@ -8,8 +8,8 @@
 # - `:update` callbacks: triggered when an existing record is updated
 # - `:destroy` callbacks: triggered when a record is destroyed
 #
-# The callbacks are triggered via `with_triggers`, which calls
-# `Lustra::Model::EventManager`.
+# Save callbacks run inside the transaction so a failing after-save callback
+# can restore the model state before the transaction rolls back.
 module Lustra::Model::HasSaving
   # Default class-wise read_only? method is `false`
   macro included # When included into Model
@@ -375,29 +375,33 @@ module Lustra::Model::HasSaving
   private def save_record(on_conflict : (Lustra::SQL::InsertQuery ->)?, save_associations : Bool)
     return false if self.class.read_only?
 
-    with_triggers(:save) do
+    Lustra::SQL.transaction(self.class.connection) do
+      trigger_before_events(:save)
       return false unless valid?
 
       save_built_associations if save_associations
 
-      if persisted?
-        h = update_h
-        unless h.empty?
-          with_triggers(:update) do
-            save_main_model(on_conflict)
+      with_save_state_rollback do
+        if persisted?
+          unless update_h.empty?
+            with_triggers(:update) do
+              save_main_model(on_conflict)
+            end
+          end
+        else
+          with_triggers(:create) do
+            return false unless save_main_model(on_conflict)
           end
         end
-      else
-        return false unless save_new_model(on_conflict)
+
+        handle_through_associations if save_associations
+
+        clear_change_flags
+        trigger_after_events(:save)
+        clear_built_associations if save_associations
       end
-
-      handle_through_associations if save_associations
-
-      clear_change_flags
-      clear_built_associations if save_associations
-
-      return true
-    end
+      true
+    end || false
   end
 
   private def save_built_associations
@@ -406,18 +410,6 @@ module Lustra::Model::HasSaving
         model.save! unless model.persisted?
       end
     end
-  end
-
-  private def save_new_model(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
-    with_column_state_rollback do
-      with_triggers(:create) do
-        return false unless save_main_model(on_conflict)
-      end
-    end
-    true
-  rescue e
-    @persisted = false
-    raise e
   end
 
   private def save_main_model(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
