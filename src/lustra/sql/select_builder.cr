@@ -80,42 +80,44 @@ module Lustra::SQL::SelectBuilder
     ].compact.reject(&.empty?).join(" ")
   end
 
-  # Construct a delete query from this select query.
-  # It uses only the `from` and `where` clauses of the current select request.
-  # Can be useful in some case, but use at your own risk.
+  # Convert a single-table selection to a delete. Reject unsupported scopes
+  # instead of silently widening the write to more rows.
   def to_delete
-    unless @froms.size == 1
-      raise QueryBuildingError.new(
-        "Cannot build a delete query from a select with multiple or none `from` clauses"
-      )
-    end
-
-    v = @froms[0].value
-
-    if v.is_a?(SelectBuilder)
-      raise QueryBuildingError.new(
-        "Cannot delete from a select with sub-select as `from` clause"
-      )
-    end
-
-    DeleteQuery.new(v.dup, @wheres.dup).use_connection(connection_name)
+    table, predicates = write_scope
+    DeleteQuery.new(table, predicates).use_connection(connection_name)
   end
 
+  # Convert a selection to an update using the same restrictions as `to_delete`.
   def to_update
-    unless @froms.size == 1
-      raise QueryBuildingError.new(
-        "Cannot build a update query from a select with multiple or none `from` clauses"
-      )
+    table, predicates = write_scope
+    UpdateQuery.new(table, predicates).use_connection(connection_name)
+  end
+
+  private def write_scope
+    unless @froms.size == 1 && @froms.first.var.nil?
+      raise QueryBuildingError.new("Bulk writes require one unaliased table")
     end
 
-    v = @froms[0].value
-
-    if v.is_a?(SelectBuilder)
-      raise QueryBuildingError.new(
-        "Cannot delete from a select with sub-select as `from` clause"
-      )
+    table = @froms.first.value
+    if table.is_a?(SelectBuilder)
+      raise QueryBuildingError.new("Cannot write to a subquery")
     end
 
-    UpdateQuery.new(table: v.dup, wheres: @wheres.dup).use_connection(connection_name)
+    if @distinct_value || !@group_bys.empty? || !@havings.empty? || !@cte.empty? || !@windows.empty? || @lock
+      raise QueryBuildingError.new("Cannot preserve DISTINCT, GROUP BY, HAVING, WITH, WINDOW or locking clauses in a bulk write")
+    end
+
+    predicates =
+      if @limit || @offset || !@joins.empty?
+        scoped_write_predicates(table)
+      else
+        @wheres.dup
+      end
+
+    {table, predicates}
+  end
+
+  protected def scoped_write_predicates(table)
+    raise QueryBuildingError.new("Bulk writes with LIMIT, OFFSET or JOIN require a model with a primary key")
   end
 end

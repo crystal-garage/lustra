@@ -137,6 +137,21 @@ module SelectSpec
         end
       end
 
+      it "rejects write conversions that would discard the select scope" do
+        [
+          Lustra::SQL.select.from(:users).limit(0),
+          Lustra::SQL.select.from(:users).offset(1),
+          Lustra::SQL.select.from(:users).join(:posts) { posts.user_id == users.id },
+          Lustra::SQL.select.from(:users).group_by(:active),
+          Lustra::SQL.select.from(u: :users),
+          Lustra::SQL.select.from(:users, :posts),
+          Lustra::SQL.select.from(u: Lustra::SQL.select.from(:users)),
+        ].each do |query|
+          expect_raises(Lustra::SQL::QueryBuildingError) { query.to_delete }
+          expect_raises(Lustra::SQL::QueryBuildingError) { query.to_update }
+        end
+      end
+
       it "transfert to delete method" do
         r = Lustra::SQL.select("*").from(:users).where { raw("users.id") > 1000 }
         r.to_delete.to_sql.should eq "DELETE FROM \"users\" WHERE (users.id > 1000)"

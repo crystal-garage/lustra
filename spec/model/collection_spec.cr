@@ -2,6 +2,20 @@ require "../spec_helper"
 require "../data/example_models"
 
 module CollectionSpec
+  class Entry
+    include Lustra::Model
+
+    self.table = "bulk_entries"
+    column key : Int32, primary: true, column_name: "entry_key"
+    column active : Bool
+  end
+
+  class KeylessEntry
+    include Lustra::Model
+
+    column id : Int32
+  end
+
   describe Lustra::Model::CollectionBase do
     describe "#dup on associations" do
       it "preserves the parent foreign key when building through a duplicate" do
@@ -1848,6 +1862,73 @@ module CollectionSpec
 
         expect_raises(Exception, "eager-loading error") { users.last }
         users.to_sql.should eq(sql)
+      end
+    end
+
+    describe "Bulk write scope" do
+      it "keeps all rows unchanged for LIMIT 0" do
+        temporary do
+          reinit_example_models
+          User.create!(first_name: "Jane", active: true)
+          query = User.query.limit(0)
+
+          query.update_all(active: false).should eq(0)
+          query.delete_all.should eq(0)
+          User.query.where(active: true).count.should eq(1)
+        end
+      end
+
+      it "preserves filters, ordering aliases and pagination for both returning variants" do
+        temporary do
+          reinit_example_models
+          4.times { |i| User.create!(id: i + 1, first_name: "User #{i}", active: false) }
+          query = User.query.where { id < 4 }.select("id * -1 AS rank").order_by(:rank).offset(1).limit(1)
+          sql = query.to_sql
+
+          query.update_all({active: true}, returning: {id: Int64}).should eq([{2_i64}])
+          query.delete_all(returning: {id: Int64}).should eq([{2_i64}])
+          query.to_sql.should eq(sql)
+          User.query.order_by(:id).ids.should eq([1, 3, 4])
+        end
+      end
+
+      it "restricts writes to matching joined rows even without a WHERE clause" do
+        temporary do
+          reinit_example_models
+          owner = User.create!(first_name: "Owner")
+          User.create!(first_name: "Other")
+          Post.create!(title: "Post", user_id: owner.id)
+
+          User.query.join(:posts).update_all(active: true).should eq(1)
+          User.query.where(active: true).ids.should eq([owner.id])
+          User.query.join(:posts).delete_all.should eq(1)
+          User.query.first!.first_name.should eq("Other")
+        end
+      end
+
+      it "uses the mapped database key for an offset without a limit" do
+        temporary do
+          Lustra::SQL.execute("CREATE TABLE bulk_entries (entry_key integer PRIMARY KEY, active boolean)")
+          Lustra::SQL.execute("INSERT INTO bulk_entries VALUES (1, true), (2, true), (3, true)")
+          Entry.query.order_by(:entry_key).offset(1).delete_all.should eq(2)
+          Entry.query.pluck_col(:entry_key).should eq([1])
+        end
+      end
+
+      it "rejects ambiguous scopes before building a write" do
+        [
+          User.query.group_by(:active),
+          User.query.having("COUNT(*) > 1"),
+          User.query.distinct,
+          User.query.with_lock,
+          User.query.window("w", "(ORDER BY id)"),
+          User.query.with_cte("other", "SELECT 1"),
+          User.query.clear_from.from(:other).limit(1),
+          KeylessEntry.query.limit(1),
+        ].each do |query|
+          expect_raises(Lustra::SQL::QueryBuildingError) { query.to_update }
+          expect_raises(Lustra::SQL::QueryBuildingError) { query.to_delete }
+        end
       end
     end
 

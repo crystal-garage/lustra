@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Collection#update_all` and `Collection#delete_all` now respect joins, limits and offsets. Low-level `to_update` and `to_delete` conversions on SQL queries reject these clauses with `Lustra::SQL::QueryBuildingError`.
 - Named connections are honored by model queries and callbacks, transactions and savepoints, inserts, cursor reads, bulk writes, aggregates, existence checks, and counters. Imports and association queries use the models' configured schemas.
 - Concurrent fibers retain their own checked-out connections and transaction callbacks. Reinitializing a pool closes its idle predecessor and rejects replacement while connections are in use or being acquired. Connection retries cover checkout only, so connection loss cannot replay transaction bodies or writes.
 - Failed transaction setup clears the local transaction state. `after_commit` runs only after PostgreSQL confirms the commit, and a server-side rollback at commit time raises `Lustra::SQL::Error`. Rolling back to a savepoint discards callbacks registered for the reverted work.

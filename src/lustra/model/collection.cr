@@ -1802,6 +1802,26 @@ module Lustra::Model
       {% end %}
     end
 
+    # Keep joins and pagination inside the key selection so the write uses
+    # the same rows in one statement, including orders by selected aliases.
+    protected def scoped_write_predicates(table)
+      {% begin %}
+        {% keys = T::COLUMNS.values.select { |column| column[:primary] } %}
+        {% if keys.size == 1 %}
+          unless table == T.full_table_name
+            raise SQL::QueryBuildingError.new("Scoped bulk writes require the model's own table")
+          end
+
+          key = {{ keys.first[:db_column_name] }}
+          source = dup
+          source.select(print_wildcard) if @columns.empty?
+          [condition_node(key, key_subquery(key, source))] of Lustra::Expression::Node
+        {% else %}
+          super
+        {% end %}
+      {% end %}
+    end
+
     # Delete all the rows which would have been returned by this collection WITHOUT callbacks.
     # This is a bulk operation that doesn't load models into memory.
     # Is equivalent to `collection.to_delete.execute_and_count`.
