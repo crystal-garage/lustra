@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Model.import` now returns an empty array for an empty batch without inserting a row or calling the conflict handler.
 - Successful model saves now run `after(:save)` once. If the callback raises, the model retains its pending changes for a retry.
 - `Collection#update_all` and `Collection#delete_all` now respect joins, limits and offsets. Low-level `to_update` and `to_delete` conversions on SQL queries reject these clauses with `Lustra::SQL::QueryBuildingError`.
 - Named connections are honored by model queries and callbacks, transactions and savepoints, inserts, cursor reads, bulk writes, aggregates, existence checks, and counters. Imports and association queries use the models' configured schemas.

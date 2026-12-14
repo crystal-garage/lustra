@@ -706,6 +706,24 @@ module ModelSpec
         end
       end
 
+      it "skips the insert and conflict handler when importing an empty batch" do
+        temporary do
+          Lustra::SQL.execute("CREATE TEMP TABLE tags (id serial PRIMARY KEY, name text DEFAULT 'default')")
+          called = false
+          on_conflict = ->(_query : Lustra::SQL::InsertQuery) do
+            called = true
+            nil
+          end
+
+          tags = [] of Tag
+          imported = Tag.import(tags, on_conflict)
+
+          Tag.query.count.should eq(0)
+          imported.should be_empty
+          called.should be_false
+        end
+      end
+
       it "import a number of models" do
         temporary do
           reinit_example_models

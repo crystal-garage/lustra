@@ -18,6 +18,7 @@ module Lustra::Model::HasSaving
 
       # Import a batch of models in one SQL insert query.
       # Each model must be non-persisted.
+      # An empty batch returns an empty array without executing a query.
       #
       # `on_conflict` callback can be optionally enabled to manage database
       # constraints.
@@ -42,6 +43,7 @@ module Lustra::Model::HasSaving
           item.trigger_before_events(:create)
           item.to_h
         end
+        return [] of self if hashes.empty?
 
         query = Lustra::SQL.insert_into(self.full_table_name, hashes).returning("*")
         on_conflict.call(query) if on_conflict
