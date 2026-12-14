@@ -64,6 +64,29 @@ module LockSpec
       Lustra::SQL.execute("DROP TABLE IF EXISTS row_lock_spec")
     end
 
+    it "locks only the requested database until the table lock block ends" do
+      Lustra::SQL.execute("CREATE TABLE named_lock_spec (id integer)")
+      Lustra::SQL.execute("secondary", "CREATE TABLE named_lock_spec (id integer)")
+      lock_sql = "LOCK TABLE named_lock_spec IN ROW EXCLUSIVE MODE NOWAIT"
+
+      DB.open("postgres://#{postgres_user}:#{postgres_password}@#{postgres_host}/lustra_secondary_spec") do |other|
+        Lustra::SQL.lock(:named_lock_spec, connection: "secondary") do |cnx|
+          expect_raises(PQ::PQError, /could not obtain lock on relation/) do
+            other.transaction(&.connection.exec(lock_sql))
+          end
+          cnx.scalar("SELECT current_database()").should eq("lustra_secondary_spec")
+          Lustra::SQL.in_transaction?("secondary").should be_true
+          Lustra::SQL.in_transaction?.should be_false
+          Lustra::SQL.transaction(&.exec(lock_sql))
+        end
+
+        other.transaction(&.connection.exec(lock_sql))
+      end
+    ensure
+      Lustra::SQL.execute("secondary", "DROP TABLE IF EXISTS named_lock_spec")
+      Lustra::SQL.execute("DROP TABLE IF EXISTS named_lock_spec")
+    end
+
     it "lock a table" do
       # ! We can't use transactional block here because we're testing behavior between different connections
       Lustra::SQL.execute("CREATE TABLE to_lock ( id serial NOT NULL )")
