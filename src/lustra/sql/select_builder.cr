@@ -103,9 +103,7 @@ module Lustra::SQL::SelectBuilder
       raise QueryBuildingError.new("Cannot write to a subquery")
     end
 
-    if @distinct_value || !@group_bys.empty? || !@havings.empty? || !@cte.empty? || !@windows.empty? || @lock
-      raise QueryBuildingError.new("Cannot preserve DISTINCT, GROUP BY, HAVING, WITH, WINDOW or locking clauses in a bulk write")
-    end
+    validate_write_scope!
 
     predicates =
       if @limit || @offset || !@joins.empty?
@@ -115,6 +113,12 @@ module Lustra::SQL::SelectBuilder
       end
 
     {table, predicates}
+  end
+
+  private def validate_write_scope!
+    if @distinct_value || !@group_bys.empty? || !@havings.empty? || !@cte.empty? || !@windows.empty? || @lock
+      raise QueryBuildingError.new("Cannot preserve DISTINCT, GROUP BY, HAVING, WITH, WINDOW or locking clauses in a bulk write")
+    end
   end
 
   protected def scoped_write_predicates(table)
