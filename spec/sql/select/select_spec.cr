@@ -31,6 +31,15 @@ module SelectSpec
       r.to_sql.should eq "SELECT *"
     end
 
+    it "restores the plain wildcard when the default wildcard table is cleared" do
+      query = Lustra::SQL.select.from(:items)
+      query.default_wildcard_table = "items"
+      query.to_sql.should eq %(SELECT items.* FROM "items")
+
+      query.default_wildcard_table = nil
+      query.to_sql.should eq %(SELECT * FROM "items")
+    end
+
     it "select distinct" do
       r = Lustra::SQL.select("*").distinct
       r.to_sql.should eq "SELECT DISTINCT *"
