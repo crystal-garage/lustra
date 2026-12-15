@@ -57,8 +57,8 @@ module Lustra::Model
     end
 
     private def ordered_through_expression_query(key : String) : SQL::SelectQuery
-      validate_through_projection!
       names = through_pluck_column_names
+      validate_through_projection!(names)
       source = dup.clear_limit.clear_offset
       source.implicit_through_distinct = false
       source.select(print_wildcard) if @columns.empty?
@@ -386,12 +386,15 @@ module Lustra::Model
           {% end %}
           unless known
             # Describe the complete projection to preserve native output names.
-            names = through_pluck_column_names
-            break
+            return validate_through_projection!(through_pluck_column_names)
           end
         end
       end
 
+      validate_through_projection!(names)
+    end
+
+    private def validate_through_projection!(names : Array(String))
       seen = Set(String).new
       if duplicate = names.find { |name| !seen.add?(name) }
         raise SQL::QueryBuildingError.new("Column '#{duplicate}' is selected more than once; give additional expressions a unique alias.")
