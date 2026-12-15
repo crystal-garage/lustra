@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `any?` and `empty?` now preserve selected columns when checking for rows, so an offset after `DISTINCT` returns the correct result.
 - Subclasses now include inherited columns in `changed?`, `changed` and `changes`. Successful saves clear the change flags on inherited columns.
+- A `belongs_to` association named `parent` now compiles with `counter_cache` or `touch` enabled.
 - Counter caches now require the parent and child to use the same connection. `reset_counters` counts rows in the child model's configured schema, even when other schemas have tables with the same name.
 - `destroy` now decrements the counter for the parent stored on the deleted row, even when the child is stale or has an unsaved parent change.
 - `has_many` and `has_one` joins now use the database column mapped to the owner's key.

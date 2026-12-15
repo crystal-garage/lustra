@@ -211,11 +211,9 @@ module Lustra::Model::Relations::BelongsToMacro
       # :nodoc:
       # touch the parent model's timestamp column
       def _bt_touch_{{ method_name }}
+        parent = self.{{ method_name }}
         {% if nilable %}
-          parent = {{ method_name }}
           return if parent.nil?
-        {% else %}
-          parent = {{ method_name }}
         {% end %}
 
         {% if touch == true %}
@@ -235,12 +233,9 @@ module Lustra::Model::Relations::BelongsToMacro
       # :nodoc:
       # Execute atomic counter cache update
       def _bt_increment_parent_counter_cache_{{ method_name }}(touch_parent = false)
+        parent = self.{{ method_name }}
         {% if nilable %}
-          parent = {{ method_name }}
-
           return if parent.nil?
-        {% else %}
-          parent = {{ method_name }}
         {% end %}
 
         _bt_adjust_counter_{{ method_name }}(parent.class, parent.__pkey__, 1, touch_parent)
