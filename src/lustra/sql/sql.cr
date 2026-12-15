@@ -151,23 +151,6 @@ module Lustra
       Lustra::SQL::ConnectionPool.init(url, name)
     end
 
-    # Create a transaction, but this one is stackable
-    # using savepoints.
-    #
-    # Example:
-    #
-    # ```
-    # Lustra::SQL.with_savepoint do
-    #   # do something
-    #   Lustra::SQL.with_savepoint do
-    #     rollback # < Rollback only the last `with_savepoint` block
-    #   end
-    # end
-    # ```
-    def with_savepoint(connection_name = "default", &)
-      with_savepoint_impl(nil, connection_name) { yield }
-    end
-
     # Execute a SQL statement.
     #
     # Usage:
