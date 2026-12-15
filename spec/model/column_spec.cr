@@ -16,8 +16,10 @@ module ColumnSpec
           u = User.new({id: 2, first_name: "John"}, persisted: true)
           u.persisted?.should be_true
           u.first_name = "Rick"
-          u.save! # Will try to update model with id=2.
+          expect_raises(Lustra::Model::InvalidError, /Update affected no rows/) { u.save! }
 
+          u.persisted?.should be_true
+          u.first_name_column.changed?.should be_true
           User.query.where(id: 2).empty?.should be_true
         end
       end

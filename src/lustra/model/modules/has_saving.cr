@@ -70,7 +70,8 @@ module Lustra::Model::HasSaving
   # Optionally, you can pass a `Proc` to refine the `INSERT` with on conflict
   # resolution functions.
   #
-  # Return `false` if validation fails or conflict handling returns no row.
+  # Return `false` if validation fails, conflict handling skips the insert,
+  # or an update affects no rows. An unsuccessful update keeps pending changes.
   # Return `true` if the model has been saved correctly.
   #
   # Example:
@@ -115,9 +116,8 @@ module Lustra::Model::HasSaving
     save(on_conflict: block)
   end
 
-  # Performs `save` call, but instead of returning `false` if validation failed
-  # or conflict handling skipped the insert,
-  # raise `Lustra::Model::InvalidError` exception
+  # Raises `Lustra::Model::InvalidError` if validation fails, conflict handling
+  # skips the insert, or an update affects no rows.
   # Automatically handles built associations
   def save!(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
     raise Lustra::Model::ReadOnlyError.new(self) if self.class.read_only?
@@ -190,7 +190,13 @@ module Lustra::Model::HasSaving
   def delete
     return false unless persisted?
 
-    Lustra::SQL::DeleteQuery.new.from(self.class.full_table_name).where { var("#{self.class.__pkey__}") == __pkey__ }.execute(@@connection)
+    affected =
+      Lustra::SQL
+        .delete(self.class.full_table_name)
+        .where { var(self.class.__pkey__) == __pkey__ }
+        .execute_and_count(@@connection)
+
+    return false if affected.zero?
 
     @persisted = false
     clear_change_flags
@@ -212,10 +218,7 @@ module Lustra::Model::HasSaving
     return false unless persisted?
 
     with_triggers(:destroy) do
-      Lustra::SQL::DeleteQuery.new.from(self.class.full_table_name).where { var("#{self.class.__pkey__}") == __pkey__ }.execute(@@connection)
-
-      @persisted = false
-      clear_change_flags
+      return false unless delete
     end
 
     true
@@ -322,6 +325,7 @@ module Lustra::Model::HasSaving
   # - Timestamp updates (updated_at will NOT change)
   #
   # Returns `self` for chaining.
+  # Raises `Lustra::SQL::RecordNotFoundError` if the update affects no rows.
   def update_column(column : Symbol | String, value)
     column_name = column.to_s
     update_columns_direct({column_name => value})
@@ -340,6 +344,7 @@ module Lustra::Model::HasSaving
   # - Timestamp updates (updated_at will NOT change)
   #
   # Returns `self` for chaining.
+  # Raises `Lustra::SQL::RecordNotFoundError` if the update affects no rows.
   def update_columns(**columns)
     update_columns_direct(columns)
   end
@@ -362,16 +367,20 @@ module Lustra::Model::HasSaving
       db_columns[name.to_s] = column_to_db(name.to_s, value)
     end
 
-    # Update database directly
-    Lustra::SQL.update(self.class.full_table_name)
-      .set(db_columns)
-      .where { raw(self.class.__pkey__) == __pkey__ }
-      .execute(@@connection)
+    raise Lustra::SQL::RecordNotFoundError.new if update_row(db_columns).zero?
 
     # Update in-memory values
     reset(columns)
 
     self
+  end
+
+  private def update_row(columns)
+    Lustra::SQL
+      .update(self.class.full_table_name)
+      .set(columns)
+      .where { var(self.class.__pkey__) == __pkey__ }
+      .execute_and_count(@@connection)
   end
 
   private def save_record(on_conflict : (Lustra::SQL::InsertQuery ->)?, save_associations : Bool)
@@ -387,7 +396,7 @@ module Lustra::Model::HasSaving
         if persisted?
           unless update_h.empty?
             with_triggers(:update) do
-              save_main_model(on_conflict)
+              return false unless save_main_model(on_conflict)
             end
           end
         else
@@ -418,8 +427,9 @@ module Lustra::Model::HasSaving
     if persisted?
       h = update_h
 
-      unless h.empty?
-        Lustra::SQL.update(self.class.full_table_name).set(update_h).where { var("#{self.class.__pkey__}") == __pkey__ }.execute(@@connection)
+      if !h.empty? && update_row(h).zero?
+        add_error("Update affected no rows")
+        return false
       end
     else
       query = Lustra::SQL.insert_into(self.class.full_table_name, to_h).returning("*")

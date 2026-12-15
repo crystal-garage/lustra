@@ -40,11 +40,56 @@ module EventSpec
     column callback_triggered : Bool, presence: false
 
     after(:create) { |model| model.as(CallbackTestModel).callback_triggered = true }
+    after(:save) { |_| ACCUMULATOR << "save_callback" }
     after(:update) { |_| ACCUMULATOR << "update_callback" }
     after(:destroy) { |_| ACCUMULATOR << "destroy_callback" }
   end
 
+  def self.with_deleted_row(&)
+    Lustra::SQL.execute("CREATE TABLE callback_test_models (id bigserial PRIMARY KEY, name text, callback_triggered boolean DEFAULT false)")
+    model = CallbackTestModel.create!(name: "Original")
+    DB.open("postgres://#{postgres_user}:#{postgres_password}@#{postgres_host}/lustra_spec") do |other|
+      other.exec("DELETE FROM callback_test_models WHERE id = $1", model.id).rows_affected.should eq(1)
+    end
+    model.name = "Pending"
+    ACCUMULATOR.clear
+    yield model
+    model.persisted?.should be_true
+    model.name.should eq("Pending")
+    model.name_column.changed?.should be_true
+    model.name_column.old_value.should eq("Original")
+    ACCUMULATOR.should be_empty
+  ensure
+    ACCUMULATOR.clear
+    Lustra::SQL.execute("DROP TABLE IF EXISTS callback_test_models")
+  end
+
   describe "Lustra::Model" do
+    context "when another connection deletes the row" do
+      it "declines the update without running after-update or after-save callbacks" do
+        with_deleted_row do |model|
+          model.save.should be_false
+          model.save_with_associations.should be_false
+          expect_raises(Lustra::Model::InvalidError, /no rows/i) { model.save! }
+        end
+      end
+
+      it "rejects direct updates without resetting pending edits" do
+        with_deleted_row do |model|
+          expect_raises(Lustra::SQL::RecordNotFoundError) { model.update_column(:name, "Direct") }
+          expect_raises(Lustra::SQL::RecordNotFoundError) { model.update_columns(name: "Direct") }
+        end
+      end
+
+      it "returns false from delete" do
+        with_deleted_row(&.delete.should(be_false))
+      end
+
+      it "returns false from destroy without running after-destroy callbacks" do
+        with_deleted_row(&.destroy.should(be_false))
+      end
+    end
+
     context "EventManager" do
       it "call the events in the good direction" do
         ModelB.new.valid?
