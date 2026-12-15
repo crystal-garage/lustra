@@ -79,7 +79,8 @@ module Lustra::SQL::Transaction
         rescue e
           has_rollback = true
           is_rollback_error = e.is_a?(RollbackError) || e.is_a?(CancelTransactionError)
-          execute(connection, "ROLLBACK --" + (is_rollback_error ? "normal" : "program error")) rescue nil
+          execute(connection, "ROLLBACK --" + (is_rollback_error ? "normal" : "program error")) rescue cnx.close
+          restore_saves(cnx)
           raise e unless is_rollback_error
         ensure
           cnx._in_transaction = false
@@ -99,10 +100,23 @@ module Lustra::SQL::Transaction
     end
   end
 
+  # Undo later saves first, including repeated saves of the same model.
+  private def restore_saves(connection, count = 0)
+    actions = connection._save_rollbacks
+    while actions.size > count
+      actions.pop.call
+    end
+  end
+
   private def commit_transaction(connection_name : String, connection : DB::Connection)
     tag = begin
       log_query("COMMIT") { CommitStatement.new(connection, "COMMIT").command_tag }
     rescue e
+      # A server error rejects COMMIT. A lost response leaves its outcome unknown.
+      cause = e.cause
+      if cause.is_a?(PQ::PQError) && cause.field_message(:severity_unlocalized) == "ERROR"
+        restore_saves(connection)
+      end
       unless connection.closed?
         execute(connection_name, "ROLLBACK") rescue connection.close
       end
@@ -111,11 +125,14 @@ module Lustra::SQL::Transaction
 
     # PostgreSQL returns a ROLLBACK command tag when COMMIT ends an aborted transaction.
     if tag == "ROLLBACK"
+      restore_saves(connection)
       raise Lustra::SQL::Error.new("PostgreSQL rolled back the transaction instead of committing")
     end
     unless tag == "COMMIT"
       raise Lustra::SQL::Error.new("Unexpected PostgreSQL command tag for COMMIT: #{tag}")
     end
+  ensure
+    connection._save_rollbacks.clear
   end
 
   # Register a callback that fires once PostgreSQL confirms the commit.
@@ -156,6 +173,7 @@ module Lustra::SQL::Transaction
   # ```
   def with_savepoint(*, connection_name : String = "default", sp_name : Symbolic? = nil, &)
     transaction(connection_name) do |cnx|
+      save_count = cnx._save_rollbacks.size
       callback_count = @@transaction_mutex.synchronize do
         sp_name ||= "sp_#{@@savepoint_uid += 1}"
         @@commit_callbacks[cnx]?.try(&.size) || 0
@@ -171,6 +189,7 @@ module Lustra::SQL::Transaction
 
         execute(connection_name, "ROLLBACK TO SAVEPOINT #{sp_name}")
         discard_savepoint_callbacks(cnx, callback_count)
+        restore_saves(cnx, save_count)
         release = true
         raise e unless e.is_a?(RollbackError)
       ensure

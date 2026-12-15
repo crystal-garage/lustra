@@ -391,31 +391,30 @@ module Lustra::Model::HasSaving
   private def save_record(on_conflict : (Lustra::SQL::InsertQuery ->)?, save_associations : Bool)
     return false if self.class.read_only?
 
-    with_save_transaction do
+    with_save_transaction do |cnx|
+      register_save_rollback(cnx)
       trigger_before_events(:save)
       Lustra::SQL.rollback unless valid?
 
       save_built_associations if save_associations
 
-      with_save_state_rollback do
-        if persisted?
-          unless update_h.empty?
-            with_triggers(:update) do
-              Lustra::SQL.rollback unless save_main_model(on_conflict)
-            end
-          end
-        else
-          with_triggers(:create) do
+      if persisted?
+        unless update_h.empty?
+          with_triggers(:update) do
             Lustra::SQL.rollback unless save_main_model(on_conflict)
           end
         end
-
-        handle_through_associations if save_associations
-
-        clear_change_flags
-        trigger_after_events(:save)
-        clear_built_associations if save_associations
+      else
+        with_triggers(:create) do
+          Lustra::SQL.rollback unless save_main_model(on_conflict)
+        end
       end
+
+      handle_through_associations if save_associations
+
+      clear_change_flags
+      trigger_after_events(:save)
+      clear_built_associations if save_associations
       true
     end
   end
@@ -426,10 +425,10 @@ module Lustra::Model::HasSaving
     Lustra::SQL::ConnectionPool.with_connection(connection) do |cnx|
       if cnx._in_transaction?
         saved = false
-        Lustra::SQL.with_savepoint(connection_name: connection) { saved = yield }
+        Lustra::SQL.with_savepoint(connection_name: connection) { saved = yield cnx }
         saved
       else
-        Lustra::SQL.transaction(connection) { yield } || false
+        Lustra::SQL.transaction(connection) { yield cnx } || false
       end
     end
   end

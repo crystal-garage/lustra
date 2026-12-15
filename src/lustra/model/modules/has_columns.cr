@@ -410,21 +410,36 @@ module Lustra::Model::HasColumns
       {% end %}
     end
 
-    private def with_save_state_rollback(&)
+    private def register_save_rollback(connection)
+      {% if @type.ancestors.any? { |ancestor| ancestor < Lustra::Model } %}
+        super
+      {% end %}
       was_persisted = @persisted
+      saved_associations = built_associations.transform_values(&.dup) if has_built_associations?
       {% for name, settings in COLUMNS %}
-        saved_{{ settings[:crystal_variable_name] }} = @{{ settings[:crystal_variable_name] }}_column.dup
+        saved_{{ settings[:crystal_variable_name] }}_column = @{{ settings[:crystal_variable_name] }}_column.dup
+      {% end %}
+      {% for name, settings in RELATIONS %}
+        {% if settings[:relation_type] == :belongs_to %}
+          pending_{{ name }} = @_bt_pending_{{ name }}
+          cached_{{ name }} = @_cached_{{ name }}
+        {% end %}
       {% end %}
 
-      begin
-        yield
-      rescue e
+      connection._save_rollbacks << ->{
         @persisted = was_persisted
+        @built_associations = saved_associations if saved_associations
         {% for name, settings in COLUMNS %}
-          @{{ settings[:crystal_variable_name] }}_column = saved_{{ settings[:crystal_variable_name] }}
+          @{{ settings[:crystal_variable_name] }}_column = saved_{{ settings[:crystal_variable_name] }}_column
         {% end %}
-        raise e
-      end
+        {% for name, settings in RELATIONS %}
+          {% if settings[:relation_type] == :belongs_to %}
+            @_bt_pending_{{ name }} = pending_{{ name }}
+            @_cached_{{ name }} = cached_{{ name }}
+          {% end %}
+        {% end %}
+        nil
+      }
     end
 
     # Reset the `changed?` flag on all columns

@@ -12,6 +12,9 @@ require "./transaction"
 abstract class DB::Connection
   # Add a getter for the transaction status of this DB::Connection.
   property? _in_transaction : Bool = false
+
+  # :nodoc:
+  getter _save_rollbacks = [] of -> Nil
 end
 
 module Lustra
