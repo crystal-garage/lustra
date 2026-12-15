@@ -948,20 +948,26 @@ module Lustra::Model
 
       self.select(base_select) if columns.empty?
       self.select(SQL::Column.new(association_count_sql(association), count_alias))
-      group_by("#{table}.#{T.__pkey__}") if !joins.empty? && group_bys.empty?
+      if !joins.empty? && group_bys.empty?
+        group_by("#{Lustra::SQL.escape(table)}.#{Lustra::SQL.escape(owner_key_column)}")
+      end
       self
     end
 
     # Direct associations name an owner attribute, which can map to a
     # different database column.
-    protected def owner_key_subquery(attribute : String?)
+    private def owner_key_column(attribute : String? = nil) : String
       key = attribute || T.__pkey__
       {% for name, column in T::COLUMNS %}
         {% if column[:crystal_variable_name].stringify != name %}
-          return key_subquery({{ name }}) if key == {{ column[:crystal_variable_name].stringify }}
+          return {{ name }} if key == {{ column[:crystal_variable_name].stringify }}
         {% end %}
       {% end %}
-      key_subquery(key)
+      key
+    end
+
+    protected def owner_key_subquery(attribute : String?)
+      key_subquery(owner_key_column(attribute))
     end
 
     # Build a single-column key query while preserving selected expressions
@@ -1061,12 +1067,7 @@ module Lustra::Model
               %relation_table = {{ settings[:type] }}.table
               %relation_table_source = {{ settings[:type] }}.full_table_name
 
-              %primary_key =
-                {% if settings[:primary_key] %}
-                  "{{ settings[:primary_key] }}"
-                {% else %}
-                  T.__pkey__
-                {% end %}
+              %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
               count_condition = "#{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)}"
 
@@ -1087,12 +1088,7 @@ module Lustra::Model
               %relation_table = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.table
               %relation_table_source = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.full_table_name
 
-              %primary_key =
-                {% if settings[:primary_key] %}
-                  "{{ settings[:primary_key] }}"
-                {% else %}
-                  T.__pkey__
-                {% end %}
+              %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
               "(SELECT COUNT(*) FROM #{%relation_table_source} WHERE #{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)})"
             {% elsif settings[:relation_type] == :belongs_to %}
@@ -1191,12 +1187,7 @@ module Lustra::Model
               %relation_table = {{ settings[:type] }}.table
               %relation_table_source = {{ settings[:type] }}.full_table_name
 
-              %primary_key =
-                {% if settings[:primary_key] %}
-                  "{{ settings[:primary_key] }}"
-                {% else %}
-                  T.__pkey__
-                {% end %}
+              %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
               condition = "#{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)}"
               {% if settings[:as] %}
@@ -1217,12 +1208,7 @@ module Lustra::Model
                 %relation_table = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.table
                 %relation_table_source = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.full_table_name
 
-                %primary_key =
-                  {% if settings[:primary_key] %}
-                    "{{ settings[:primary_key] }}"
-                  {% else %}
-                    T.__pkey__
-                  {% end %}
+                %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
                 condition = "#{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)}"
                 join(%relation_table_source, type, condition, lateral)
