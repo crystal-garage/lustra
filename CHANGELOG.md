@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `has_many` now rejects `own_key:` without `through:` and `primary_key:` with `through:` at compile time.
 - `Lustra::Interval` now preserves nonzero components in text and JSON strings. Zero intervals render as `0 seconds` in text, JSON and SQL.
 - `with_savepoint` now releases the savepoint after rollback. If an exception leaves the block, Lustra rolls back its changes and discards its commit callbacks before raising the exception again.
-- After `update_all`, the collection and its parent association now read fresh rows. The update invalidates the same association for all owners in the eager load.
+- After `update_all`, `delete_all` or `destroy_all`, the collection and its parent association now read fresh rows. These operations invalidate the same association for all owners in the eager load.
 - `first`, `last` and `fetch_first` now return `nil` for `limit(0)`. `last` also respects explicit `NULLS FIRST` and `NULLS LAST` ordering.
 - Eager loading for direct `has_many` and `has_one` associations now uses the owner's key, including explicit `primary_key` attributes mapped to a different database column.
 - Saving a child with a different `belongs_to` parent now decrements the old parent's counter cache and increments the new parent's counter cache. Optional associations also update the count when a parent is assigned or removed.

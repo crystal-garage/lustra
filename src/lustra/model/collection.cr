@@ -1324,9 +1324,7 @@ module Lustra::Model
     #
     # Returns the number of rows affected.
     def delete_all : Int64
-      affected = to_delete.execute_and_count
-      change! # because we want to clear the caches in case we do something with the collection later
-      affected
+      to_delete.execute_and_count.tap { invalidate_write_cache }
     end
 
     # Delete all matching rows and return selected columns as typed tuples.
@@ -1339,13 +1337,11 @@ module Lustra::Model
     # )
     # ```
     def delete_all(returning : T) forall T
-      deleted = to_delete.execute_returning(returning)
-      change!
-      deleted
+      to_delete.execute_returning(returning).tap { invalidate_write_cache }
     end
 
     # Destroy all the rows which would have been returned by this collection WITH callbacks.
-    # This loads each model into memory and calls `destroy` on it, triggering all `:delete` callbacks.
+    # This loads each model into memory and calls `destroy` on it, triggering all `:destroy` callbacks.
     # Use `delete_all` if you don't need callbacks (much faster for large datasets).
     #
     # ```
@@ -1358,10 +1354,11 @@ module Lustra::Model
     #
     # Returns `self` for chaining.
     def destroy_all : self
-      each do |model|
-        model.destroy
-      end
-      change! # because we want to clear the caches in case we do something with the collection later
+      each(&.destroy)
+      self
+    ensure
+      # Earlier rows may have been deleted before a later callback raised.
+      invalidate_write_cache
     end
 
     # Update all the rows which would have been returned by this collection
@@ -1389,12 +1386,12 @@ module Lustra::Model
 
     # :ditto:
     def update_all(fields : NamedTuple) : Int64
-      to_update.set(fields).execute_and_count.tap { invalidate_update_cache }
+      to_update.set(fields).execute_and_count.tap { invalidate_write_cache }
     end
 
     # :ditto:
     def update_all(fields : Hash(String, Lustra::SQL::Any)) : Int64
-      to_update.set(fields).execute_and_count.tap { invalidate_update_cache }
+      to_update.set(fields).execute_and_count.tap { invalidate_write_cache }
     end
 
     # Update all matching rows and return selected columns as typed tuples.
@@ -1411,15 +1408,15 @@ module Lustra::Model
     # Tuple values follow the declared column order. PostgreSQL does not
     # guarantee the order of the returned rows.
     def update_all(fields : NamedTuple, returning : T) forall T
-      to_update.set(fields).execute_returning(returning).tap { invalidate_update_cache }
+      to_update.set(fields).execute_returning(returning).tap { invalidate_write_cache }
     end
 
     # :ditto:
     def update_all(fields : Hash(String, Lustra::SQL::Any), returning : T) forall T
-      to_update.set(fields).execute_returning(returning).tap { invalidate_update_cache }
+      to_update.set(fields).execute_returning(returning).tap { invalidate_write_cache }
     end
 
-    private def invalidate_update_cache
+    private def invalidate_write_cache
       change!
       if association = @cached_association
         cache, name = association
