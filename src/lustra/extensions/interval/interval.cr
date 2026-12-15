@@ -98,9 +98,9 @@ struct Lustra::Interval
   end
 
   def +(other : self)
-    new(
+    self.class.new(
       months: self.months + other.months,
-      day: self.days + other.days,
+      days: self.days + other.days,
       hours: self.hours + other.hours,
       minutes: self.minutes + other.minutes,
       seconds: self.seconds + other.seconds,

@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Adding two `Lustra::Interval` values now compiles and sums each interval component separately.
 - `Collection#<<` and `Collection#unlink` now raise `Lustra::SQL::OperationNotPermittedError` when the collection does not support the operation.
 - `has_many` now rejects `own_key:` without `through:` and `primary_key:` with `through:` at compile time.
 - `Lustra::Interval` now preserves nonzero components in text and JSON strings. Zero intervals render as `0 seconds` in text, JSON and SQL.
