@@ -46,7 +46,7 @@ module Lustra::SQL::SelectBuilder
 
   # Duplicate the query
   def dup : self
-    self.class.new(
+    copy = self.class.new(
       distinct_value: @distinct_value,
       cte: @cte.dup,
       columns: @columns.dup,
@@ -61,7 +61,9 @@ module Lustra::SQL::SelectBuilder
       offset: @offset,
       lock: @lock,
       before_query_triggers: @before_query_triggers.dup
-    ).use_connection(connection_name)
+    )
+    copy.default_wildcard_table = @default_wildcard_table
+    copy.use_connection(connection_name)
   end
 
   def to_sql : String
