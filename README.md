@@ -33,7 +33,7 @@ Lustra is PostgreSQL-only. It is not designed for MySQL, MariaDB, or SQLite.
 
 Requires Crystal 1.21.0 or newer.
 
-Add Lustra to `shards.yml`:
+Add Lustra to your `shard.yml` file.
 
 ```yaml
 dependencies:

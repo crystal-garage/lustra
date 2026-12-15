@@ -23,12 +23,10 @@ class Lustra::Model::EventManager
   # `event` - the lifecycle event (`:create`, `:update`, `:validate`, etc.)
   # `mdl` - the model instance
   #
-  # Callback execution order:
-  # - `:before` callbacks: Last defined -> First defined (reverse order)
-  # - `:after` callbacks: First defined -> Last defined (normal order)
-  #
-  # This ensures that the most recently defined callbacks run first for `:before`
-  # and last for `:after`, allowing for proper layering of functionality.
+  # - `:before` callbacks run on the parent before the child.
+  #   Within each class, they run in registration order.
+  # - `:after` callbacks run on the child before the parent.
+  #   Within each class, they run in reverse registration order.
   def self.trigger(klass, direction : Symbol, event : Symbol, mdl : Lustra::Model)
     arr = EVENT_CALLBACKS.fetch({klass.to_s, direction, event}) { [] of HookFunction }
 
