@@ -563,11 +563,6 @@ module Lustra::Model
       self
     end
 
-    # Alias for `Collection#<<`
-    def add(item : T)
-      self << item
-    end
-
     private def handle_append_operation(item : T)
       if append_operation = self.append_operation
         append_operation.call(item) if run_append_operation_after_create?

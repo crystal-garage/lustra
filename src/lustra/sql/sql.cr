@@ -147,10 +147,6 @@ module Lustra
       end
     end
 
-    def add_connection(name : String, url : String)
-      Lustra::SQL::ConnectionPool.init(url, name)
-    end
-
     # Execute a SQL statement.
     #
     # Usage:
