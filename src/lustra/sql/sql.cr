@@ -168,11 +168,6 @@ module Lustra
       with_savepoint_impl(nil, connection_name) { yield }
     end
 
-    # Raise a rollback, in case of transaction
-    def rollback
-      raise RollbackError.new
-    end
-
     # Execute a SQL statement.
     #
     # Usage:

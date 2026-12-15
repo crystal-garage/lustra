@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- `rollback(to)` is deprecated. The argument does not select a named savepoint. Use `rollback` for the innermost savepoint or `rollback_transaction` for the entire transaction.
 - Use `between?` in place of the deprecated expression method `between`.
 
 ### Removed
