@@ -77,11 +77,11 @@ module Lustra::Model::HasRelations
   # ```
   macro has_many(
     name,
+    *,
     through = nil,
     foreign_key = nil,
     own_key = nil,
     primary_key = nil,
-    *,
     polymorphic = false,
     foreign_key_type = nil,
     autosave = false,
@@ -137,8 +137,8 @@ module Lustra::Model::HasRelations
   # ```
   macro belongs_to(
     name,
-    foreign_key = nil,
     *,
+    foreign_key = nil,
     primary = false,
     foreign_key_type = Int64,
     touch = nil,
