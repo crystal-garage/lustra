@@ -36,7 +36,7 @@ module Lustra::Model::Relations::HasManyThroughMacro
 
       qry =
         {{ relation_type }}.query.select("#{Lustra::SQL.escape(%final_table)}.*")
-          .join(Lustra::SQL.escape(%through_table))  {
+          .join({{ through }}.full_table_name) {
             var(%through_table, %through_key) == var(%final_table, %final_pkey)
           }.where {
             var(%through_table, %own_key) == current_model_id
@@ -123,7 +123,7 @@ module Lustra::Model::Relations::HasManyThroughMacro
 
           sub_query = collection.key_subquery(self_type.__pkey__)
 
-          qry = {{ relation_type }}.query.join(%through_table) {
+          qry = {{ relation_type }}.query.join({{ through }}.full_table_name) {
             var(%through_table, %through_key) == var(%final_table, %final_pkey)
           }.where {
             var(%through_table, %own_key).in?(sub_query)
