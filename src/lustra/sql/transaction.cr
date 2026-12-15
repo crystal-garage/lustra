@@ -200,12 +200,6 @@ module Lustra::SQL::Transaction
     raise RollbackError.new
   end
 
-  # The `to` argument sets the exception message. It cannot select a savepoint.
-  @[Deprecated("Use rollback without arguments for the innermost savepoint or rollback_transaction for the entire transaction.")]
-  def rollback(to)
-    raise RollbackError.new(to)
-  end
-
   # Roll back the entire transaction, even inside a savepoint.
   def rollback_transaction
     raise CancelTransactionError.new
