@@ -5,11 +5,6 @@ module Lustra::Expression::Geometric::Node
     Lustra::Expression::Node::Geometric::Distance.new(self, other)
   end
 
-  # Alias for distance_from
-  def distance_to(other)
-    distance_from(other)
-  end
-
   # Containment operations
   def contains?(other)
     other = Lustra::Expression::Node::Literal.new(other) unless other.is_a?(Lustra::Expression::Node)
@@ -19,10 +14,6 @@ module Lustra::Expression::Geometric::Node
   def contained_by?(other)
     other = Lustra::Expression::Node::Literal.new(other) unless other.is_a?(Lustra::Expression::Node)
     Lustra::Expression::Node::Geometric::Contains.new(other, self)
-  end
-
-  def within?(other)
-    contained_by?(other)
   end
 
   # Overlap operations
@@ -66,14 +57,6 @@ module Lustra::Expression::Geometric::Node
   # Proximity operations (combining distance with comparison)
   def within_distance?(other, distance)
     distance_from(other) <= distance
-  end
-
-  def within_radius?(center, radius)
-    distance_from(center) <= radius
-  end
-
-  def nearest_to?(other, max_distance)
-    distance_from(other) <= max_distance
   end
 
   def farther_than?(other, min_distance)

@@ -2,33 +2,20 @@ require "../spec_helper"
 
 describe "Lustra Geometric Extensions" do
   describe "Expression Engine Geometric Operations" do
-    it "supports distance_to with literal and column arguments" do
-      point = PG::Geo::Point.new(3.0, 4.0)
-
-      Lustra::Expression.where { coordinates.distance_to(point) }.resolve
-        .should eq %(("coordinates" <-> point(3.0,4.0)))
-      Lustra::Expression.where { coordinates.distance_to(destination) }.resolve
-        .should eq %(("coordinates" <-> "destination"))
-    end
-
-    it "supports within? with literal and column containers" do
+    it "includes points on the circle boundary with contained_by?" do
       circle = PG::Geo::Circle.new(0.0, 0.0, 5.0)
 
-      Lustra::Expression.where { coordinates.within?(circle) }.resolve
+      Lustra::Expression.where { coordinates.contained_by?(circle) }.resolve
         .should eq %((circle(point(0.0,0.0),5.0) @> "coordinates"))
-      Lustra::Expression.where { coordinates.within?(area) }.resolve
-        .should eq %(("area" @> "coordinates"))
 
       query = Lustra::SQL.select("id")
         .from("(VALUES (1, point(0, 0)), (2, point(3, 4)), (3, point(6, 0))) AS locations(id, coordinates)")
-        .where { coordinates.within?(circle) }.order_by(:id)
+        .where { coordinates.contained_by?(circle) }.order_by(:id)
       query.pluck_col(:id).should eq([1, 2])
     end
 
     {% for predicate in [
                           {"within_distance?", "<=", [1, 2]},
-                          {"within_radius?", "<=", [1, 2]},
-                          {"nearest_to?", "<=", [1, 2]},
                           {"farther_than?", ">", [3]},
                           {"closer_than?", "<", [1]},
                         ] %}
@@ -53,6 +40,8 @@ describe "Lustra Geometric Extensions" do
     {% end %}
 
     it "supports geometric predicates between columns" do
+      Lustra::Expression.where { coordinates.distance_from(destination) }.resolve
+        .should eq %(("coordinates" <-> "destination"))
       Lustra::Expression.where { area.contains?(coordinates) }.resolve
         .should eq %(("area" @> "coordinates"))
       Lustra::Expression.where { coordinates.contained_by?(area) }.resolve
