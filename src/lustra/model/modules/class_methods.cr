@@ -483,10 +483,10 @@ module Lustra::Model::ClassMethods
         selected_columns.reject { |column| conflict_columns.includes?(column) }
       end
 
-      private def self.__insert_all_row_to_h(row : NamedTuple) : Hash(String, Lustra::SQL::InsertQuery::Inserable)
-        out = {} of String => Lustra::SQL::InsertQuery::Inserable
+      private def self.__insert_all_row_to_h(row : NamedTuple) : Hash(String, Lustra::SQL::WriteValue)
+        out = {} of String => Lustra::SQL::WriteValue
         row.each do |key, value|
-          out[key.to_s] = value.as(Lustra::SQL::InsertQuery::Inserable)
+          out[key.to_s] = value.as(Lustra::SQL::WriteValue)
         end
         out
       end
@@ -559,7 +559,7 @@ module Lustra::Model::ClassMethods
 
       private def self.update_counters(id, counters)
         # Direct SQL update, no callbacks
-        updates = {} of String => Lustra::SQL::UpdateQuery::Updatable
+        updates = {} of String => Lustra::SQL::WriteValue
         counters.each { |column, value| updates[column.to_s] = value }
         Lustra::SQL.update(full_table_name)
           .set(updates)

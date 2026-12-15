@@ -1,5 +1,6 @@
 require "../expression/expression"
 
+require "big"
 require "crypto/bcrypt/password"
 
 require "./errors"
@@ -81,6 +82,7 @@ module Lustra
                 Array(Range(Int32?, Int32?)) | Array(Range(Int64?, Int64?)) | Array(Range(PG::Numeric?, PG::Numeric?)) | Array(Range(Time?, Time?)) |
                 Lustra::Expression::UnsafeSql | Lustra::Expression::Literal?
 
+    alias WriteValue = Any | BigInt | BigFloat
     alias Symbolic = String | Symbol
     alias Selectable = Symbolic | Lustra::SQL::SelectBuilder
 

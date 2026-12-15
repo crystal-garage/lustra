@@ -289,7 +289,7 @@ module Lustra::Model::Relations::BelongsToMacro
         escaped_column = Lustra::SQL.escape(counter_column_name)
         operator = delta < 0 ? "-" : "+"
         amount = delta.abs
-        updates = {} of String => Lustra::SQL::UpdateQuery::Updatable
+        updates = {} of String => Lustra::SQL::WriteValue
         updates[counter_column_name] = Lustra::SQL.unsafe("#{escaped_column} #{operator} #{amount}")
         updates["updated_at"] = Time.local if touch_parent
 

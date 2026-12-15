@@ -246,7 +246,7 @@ module Lustra::Model::HasSaving
 
     # Update database atomically
     escaped_column = Lustra::SQL.escape(column_name)
-    updates = {} of String => Lustra::SQL::UpdateQuery::Updatable
+    updates = {} of String => Lustra::SQL::WriteValue
     updates[column_name] = Lustra::SQL.unsafe("#{escaped_column} + #{Lustra::Expression[by]}")
     result = nil.as(Hash(String, Lustra::SQL::Any)?)
     Lustra::SQL.update(self.class.full_table_name)

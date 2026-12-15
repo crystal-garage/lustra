@@ -16,8 +16,7 @@ require "./sql"
 #     [ RETURNING * | output_expression [ [ AS ] output_name ] [, ...] ]
 # ```
 class Lustra::SQL::UpdateQuery
-  alias Updatable = Lustra::SQL::Any | BigInt | BigFloat | Time
-  alias UpdateInstruction = Hash(String, Updatable) | String
+  alias UpdateInstruction = Hash(String, WriteValue) | String
 
   @values : Array(UpdateInstruction) = [] of UpdateInstruction
   @table : Symbolic?
@@ -38,7 +37,7 @@ class Lustra::SQL::UpdateQuery
   # Lustra::SQL.update(:users).set(active: true, name: "Jane")
   # ```
   def set(row : NamedTuple)
-    h = {} of String => Updatable
+    h = {} of String => WriteValue
     row.each { |k, v| h[k.to_s] = v }
     set(h)
     change!
@@ -62,13 +61,13 @@ class Lustra::SQL::UpdateQuery
   end
 
   # Add assignments from a string-keyed hash.
-  def set(row : Hash(String, Updatable))
-    @values << Hash(String, Updatable).new.merge(row) # Merge to avoid a bug in crystal
+  def set(row : Hash(String, WriteValue))
+    @values << Hash(String, WriteValue).new.merge(row) # Merge to avoid a bug in crystal
     change!
   end
 
   # :nodoc:
-  protected def print_value(row : Hash(String, Updatable)) : String
+  protected def print_value(row : Hash(String, WriteValue)) : String
     row.join(", ") { |k, v| [Lustra::SQL.escape(k.to_s), Lustra::Expression[v]].join(" = ") }
   end
 
@@ -78,7 +77,7 @@ class Lustra::SQL::UpdateQuery
       case x
       when String
         x
-      when Hash(String, Updatable)
+      when Hash(String, WriteValue)
         print_value(x)
       when Nil
         "NULL"

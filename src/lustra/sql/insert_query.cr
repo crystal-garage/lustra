@@ -1,5 +1,3 @@
-require "big"
-
 require "./query/*"
 
 #
@@ -21,9 +19,8 @@ class Lustra::SQL::InsertQuery
   include Query::OnConflict
   include Query::Returning
 
-  alias Inserable = ::Lustra::SQL::Any | BigInt | BigFloat | Time
   getter keys : Array(Symbolic) = [] of Symbolic
-  getter values : SelectBuilder | Array(Array(Inserable)) = [] of Array(Inserable)
+  getter values : SelectBuilder | Array(Array(WriteValue)) = [] of Array(WriteValue)
   getter! table : Symbol | String
 
   def initialize
@@ -62,7 +59,7 @@ class Lustra::SQL::InsertQuery
   end
 
   def clear_values
-    @values = [] of Array(Inserable)
+    @values = [] of Array(WriteValue)
 
     change!
   end
@@ -75,13 +72,13 @@ class Lustra::SQL::InsertQuery
     append_row(row)
   end
 
-  def values(row : Hash(Symbolic, Inserable))
+  def values(row : Hash(Symbolic, WriteValue))
     append_row(row)
   end
 
   private def append_row(row)
     case v = @values
-    when Array(Array(Inserable))
+    when Array(Array(WriteValue))
       values_by_column = row.to_h.transform_keys(&.to_s)
       keys = v.empty? ? row.keys.to_a.map(&.as(Symbolic)) : @keys
 
@@ -90,7 +87,7 @@ class Lustra::SQL::InsertQuery
       end
 
       @keys = keys
-      v << keys.map { |key| values_by_column[key.to_s].as(Inserable) }
+      v << keys.map { |key| values_by_column[key.to_s].as(WriteValue) }
     else # when SelectBuilder
       raise "Cannot insert both from SELECT query and from data"
     end
@@ -106,7 +103,7 @@ class Lustra::SQL::InsertQuery
     change!
   end
 
-  def values(rows : Array(Hash(Symbolic, Inserable)))
+  def values(rows : Array(Hash(Symbolic, WriteValue)))
     rows.each do |nt|
       values(nt)
     end
@@ -149,7 +146,7 @@ class Lustra::SQL::InsertQuery
   end
 
   protected def print_values
-    v = @values.as(Array(Array(Inserable)))
+    v = @values.as(Array(Array(WriteValue)))
 
     v.each_with_index.join(",\n") do |row, idx|
       raise QueryBuildingError.new "No value to insert (at row ##{idx})" if row.empty?

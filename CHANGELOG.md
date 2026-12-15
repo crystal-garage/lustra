@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use `Lustra::SQL::WriteValue` in place of `InsertQuery::Inserable` and `UpdateQuery::Updatable` for inserts and updates.
 - `with_savepoint` now requires named arguments. Use `connection_name: "secondary"` to select a connection or `sp_name: :inner` to name a savepoint. Calls without arguments still work.
 - The minimum supported Crystal version is 1.21.0. The `pg` dependency now tracks the `crystal-pg` master branch.
 - `Collection#delete_all` returns the number of deleted rows. `Migration::Manager#max_version` returns the highest migration UID as `Int64?`.
