@@ -592,13 +592,12 @@ module Lustra::Model
       item
     end
 
-    # Unlink the model currently referenced through a `has_many through` relation.
+    # Unlink the model from a `has_many through` association.
     #
-    # If the current collection doesn't come from a `has_many through` relation,
-    # this method will throw `Lustra::SQL::OperationNotPermittedError`.
+    # Raises `Lustra::SQL::OperationNotPermittedError` if the collection
+    # does not support unlinking.
     #
-    # Returns `true` if unlinking is successful (e.g. one or more rows have been
-    # updated), or `false` otherwise.
+    # Returns `self` for chaining.
     def unlink(item : T)
       unlink_operation = self.unlink_operation
 
@@ -622,9 +621,11 @@ module Lustra::Model
           " This collection is a plain #{T}.query result."
         end
 
-      "Cannot #{operation} #{item.class} on this collection. " \
-      "This operation is only available on writable `has_many` or `has_many through` association collections." \
-      "#{relation} Use an association collection such as `user.posts`, not `#{T}.query`."
+      Lustra::SQL::OperationNotPermittedError.new(
+        "Cannot #{operation} #{item.class} on this collection. " \
+        "This operation is only available on writable `has_many` or `has_many through` association collections." \
+        "#{relation} Use an association collection such as `user.posts`, not `#{T}.query`."
+      )
     end
 
     # Create an array from the query.
