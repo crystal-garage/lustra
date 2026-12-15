@@ -47,7 +47,7 @@ module Lustra::Model::Relations::HasManyThroughMacro
       if cache && cache.active?("{{ method_name }}")
         arr = cache.hit("{{ method_name }}", self.__pkey_column__.to_sql_value, {{ relation_type }})
 
-        qry.with_cached_result(arr)
+        qry.with_cached_result(arr, {cache, "{{ method_name }}"})
       end
 
       qry.append_operation = -> (x : {{ relation_type }}) {

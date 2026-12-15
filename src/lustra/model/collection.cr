@@ -205,6 +205,7 @@ module Lustra::Model
 
     # :nodoc:
     @cached_result : Array(T)?
+    protected property cached_association : Tuple(Lustra::Model::QueryCache, String)?
     @eager_load_triggers = [] of Lustra::SQL::SelectBuilder -> Nil
 
     # :nodoc:
@@ -248,6 +249,7 @@ module Lustra::Model
     def dup
       copy = super
       copy.eager_load_triggers = @eager_load_triggers.dup
+      copy.cached_association = @cached_association
       copy.tags(@tags)
       copy.append_operation = append_operation
       copy.unlink_operation = unlink_operation
@@ -813,7 +815,7 @@ module Lustra::Model
     end
 
     # :nodoc:
-    def with_cached_result(r : Array(T))
+    def with_cached_result(r : Array(T), @cached_association = nil)
       @cached_result = r
 
       self
@@ -1904,17 +1906,17 @@ module Lustra::Model
     #
     # Returns the number of rows affected.
     def update_all(**fields) : Int64
-      to_update.set(**fields).execute_and_count
+      update_all(fields)
     end
 
     # :ditto:
     def update_all(fields : NamedTuple) : Int64
-      to_update.set(fields).execute_and_count
+      to_update.set(fields).execute_and_count.tap { invalidate_update_cache }
     end
 
     # :ditto:
     def update_all(fields : Hash(String, Lustra::SQL::Any)) : Int64
-      to_update.set(fields).execute_and_count
+      to_update.set(fields).execute_and_count.tap { invalidate_update_cache }
     end
 
     # Update all matching rows and return selected columns as typed tuples.
@@ -1931,12 +1933,20 @@ module Lustra::Model
     # Tuple values follow the declared column order. PostgreSQL does not
     # guarantee the order of the returned rows.
     def update_all(fields : NamedTuple, returning : T) forall T
-      to_update.set(fields).execute_returning(returning)
+      to_update.set(fields).execute_returning(returning).tap { invalidate_update_cache }
     end
 
     # :ditto:
     def update_all(fields : Hash(String, Lustra::SQL::Any), returning : T) forall T
-      to_update.set(fields).execute_returning(returning)
+      to_update.set(fields).execute_returning(returning).tap { invalidate_update_cache }
+    end
+
+    private def invalidate_update_cache
+      change!
+      if association = @cached_association
+        cache, name = association
+        cache.invalidate(name)
+      end
     end
 
     # Return primary key values while preserving selected expressions required

@@ -51,7 +51,7 @@ module Lustra::Model::Relations::HasManyMacro
 
       if cache && cache.active?("{{ method_name }}")
         arr = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }})
-        query.with_cached_result(arr)
+        query.with_cached_result(arr, {cache, "{{ method_name }}"})
       end
 
       query.append_operation = -> (x : {{ relation_type }}) {

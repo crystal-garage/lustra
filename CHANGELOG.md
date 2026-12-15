@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- After `update_all`, the collection and its parent association now read fresh rows. The update invalidates the same association for all owners in the eager load.
 - `first`, `last` and `fetch_first` now return `nil` for `limit(0)`. `last` also respects explicit `NULLS FIRST` and `NULLS LAST` ordering.
 - Eager loading for direct `has_many` and `has_one` associations now uses the owner's key, including explicit `primary_key` attributes mapped to a different database column.
 - Saving a child with a different `belongs_to` parent now decrements the old parent's counter cache and increments the new parent's counter cache. Optional associations also update the count when a parent is assigned or removed.

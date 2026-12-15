@@ -95,6 +95,59 @@ module CacheSpec
         end
       end
 
+      it "refreshes the collection and its parent after a bulk update" do
+        temporary do
+          reinit
+          user = User.query.where(id: 101).with_posts.with_categories.first!
+          posts = user.posts
+          posts.update_all(title: "Updated").should eq(2)
+          posts.map(&.title).should eq(["Updated", "Updated"])
+          user.posts.map(&.title).should eq(["Updated", "Updated"])
+          user.cache.not_nil!.active?("categories").should be_true
+        end
+      end
+
+      it "refreshes both parents after a bulk reassignment with returning" do
+        temporary do
+          reinit
+          users = User.query.order_by(:id).with_posts.to_a
+          posts = users.first.posts
+          rows = posts.update_all({user_id: 102}, returning: {id: Int64})
+          rows.sort.should eq([{301_i64}, {304_i64}])
+          posts.to_a.should be_empty
+          users.first.posts.to_a.should be_empty
+          users.last.posts.count.should eq(4)
+        end
+      end
+
+      it "invalidates shared through associations only after a successful update" do
+        temporary do
+          reinit
+          users = User.query.order_by(:id).with_categories.to_a
+          categories = users.first.categories
+          fields = {"name" => "Updated"} of String => Lustra::SQL::Any
+          expect_raises(Lustra::SQL::QueryBuildingError) { categories.update_all(fields) }
+          users.first.cache.not_nil!.active?("categories").should be_true
+
+          rows = categories.clear_distinct.update_all(fields, returning: {id: Int64})
+          rows.sort.should eq([{201_i64}, {202_i64}])
+          categories.map(&.name).should eq(["Updated", "Updated"])
+          users.each do |user|
+            user.categories.map(&.name).should eq(["Updated", "Updated"])
+          end
+        end
+      end
+
+      it "refreshes the parent after a bulk update on a filtered duplicate" do
+        temporary do
+          reinit
+          user = User.query.where(id: 101).with_posts.first!
+          posts = user.posts.dup.where(id: 301)
+          posts.update_all({"title" => "Updated"} of String => Lustra::SQL::Any).should eq(1)
+          user.posts.map(&.title).sort!.should eq(["Updated", "post 304"])
+        end
+      end
+
       it "refreshes eager-loaded associations when the same query is executed again" do
         temporary do
           reinit_example_models
