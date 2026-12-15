@@ -980,6 +980,15 @@ module Lustra::Model
         .use_connection(connection_name)
     end
 
+    # Filter by target type only after the owner query applies its offset and limit.
+    protected def polymorphic_key_subquery(column : String, type_column : String, target_type : String)
+      source = dup.select(SQL::Column.new(
+        "#{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(type_column)}",
+        SQL::QUERY_TYPE_ALIAS
+      ))
+      key_subquery(column, source).where { var(SQL::QUERY_SOURCE_ALIAS, SQL::QUERY_TYPE_ALIAS) == target_type }
+    end
+
     private def unknown_association_message(association, advice : String)
       available = {% begin %}
         {% available_associations = T::RELATIONS.keys.map(&.stringify).sort %}

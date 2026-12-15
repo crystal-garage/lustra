@@ -355,12 +355,10 @@ module Lustra::Model::Relations::BelongsToMacro
         def with_{{ method_name }}(fetch_columns = false) : self
           before_eager_load do |query|
             collection = query.as(typeof(self))
-            base_query = collection.dup
-
             collection.cache.active "{{ method_name }}"
 
             {% for target_type in polymorphic_types %}
-              sub_query = collection.key_subquery("{{ foreign_key.id }}", base_query.dup)
+              sub_query = collection.polymorphic_key_subquery("{{ foreign_key.id }}", {{ type_key }}, {{ target_type }}.name)
 
               {{ target_type }}.query
                 .where { raw("#{{{ target_type }}.table}.#{{{ target_type }}.__pkey__}").in?(sub_query) }
@@ -378,11 +376,11 @@ module Lustra::Model::Relations::BelongsToMacro
         def with_{{ method_name }}(fetch_columns = false, &block : {{ relation_type }}::Collection ->) : self
           before_eager_load do |query|
             collection = query.as(typeof(self))
-            source_query = collection.dup
             {% if polymorphic_type %}
-              source_query.where { raw({{ fixed_type_key }}) == {{ polymorphic_type }} }
+              sub_query = collection.polymorphic_key_subquery("{{ foreign_key.id }}", {{ fixed_type_key }}, {{ polymorphic_type }})
+            {% else %}
+              sub_query = collection.key_subquery("{{ foreign_key.id }}")
             {% end %}
-            sub_query = collection.key_subquery("{{ foreign_key.id }}", source_query)
 
             cached_qry = {{ relation_type }}.query.where { raw("#{{{ relation_type }}.table}.#{{{ relation_type }}.__pkey__}").in?(sub_query) }
 

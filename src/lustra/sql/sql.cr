@@ -62,6 +62,8 @@ module Lustra
     # :nodoc:
     QUERY_KEY_ALIAS = "__lustra_query_key"
     # :nodoc:
+    QUERY_TYPE_ALIAS = "__lustra_query_type"
+    # :nodoc:
     QUERY_SOURCE_ALIAS = "__lustra_query_source"
 
     include Lustra::SQL::Logger
