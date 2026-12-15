@@ -81,10 +81,10 @@ module Lustra::Model::Relations::HasManyThroughMacro
       {% end %}
 
       qry.unlink_operation = -> (x : {{ relation_type }}) {
-        Lustra::SQL.delete({{ through }}.table).where({
+        Lustra::SQL.delete({{ through }}.full_table_name).where({
           "#{%own_key}" => current_model_id,
           "#{%through_key}" => x.__pkey__
-        }).execute
+        }).execute({{ through }}.connection)
 
         x
       }

@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `unlink` on a `has_many through:` association now deletes the link using the join model's configured schema and connection.
 - Copies of joined model queries now preserve the model's default column selection. Joined columns with the same name no longer overwrite model values.
 - When a transaction or savepoint rolls back, saved models recover their previous persistence state, pending changes and built associations. You can retry the save after a deferred constraint fails at commit.
 - Failed model saves now roll back related writes and discard their commit callbacks on the same connection. Earlier work in the caller's transaction is preserved.
