@@ -391,9 +391,9 @@ module Lustra::Model::HasSaving
   private def save_record(on_conflict : (Lustra::SQL::InsertQuery ->)?, save_associations : Bool)
     return false if self.class.read_only?
 
-    Lustra::SQL.transaction(self.class.connection) do
+    with_save_transaction do
       trigger_before_events(:save)
-      return false unless valid?
+      Lustra::SQL.rollback unless valid?
 
       save_built_associations if save_associations
 
@@ -401,12 +401,12 @@ module Lustra::Model::HasSaving
         if persisted?
           unless update_h.empty?
             with_triggers(:update) do
-              return false unless save_main_model(on_conflict)
+              Lustra::SQL.rollback unless save_main_model(on_conflict)
             end
           end
         else
           with_triggers(:create) do
-            return false unless save_main_model(on_conflict)
+            Lustra::SQL.rollback unless save_main_model(on_conflict)
           end
         end
 
@@ -417,7 +417,21 @@ module Lustra::Model::HasSaving
         clear_built_associations if save_associations
       end
       true
-    end || false
+    end
+  end
+
+  # A failed save must preserve earlier writes in the caller's transaction.
+  private def with_save_transaction(&)
+    connection = self.class.connection
+    Lustra::SQL::ConnectionPool.with_connection(connection) do |cnx|
+      if cnx._in_transaction?
+        saved = false
+        Lustra::SQL.with_savepoint(connection_name: connection) { saved = yield }
+        saved
+      else
+        Lustra::SQL.transaction(connection) { yield } || false
+      end
+    end
   end
 
   private def save_built_associations

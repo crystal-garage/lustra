@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Failed model saves now roll back related writes and discard their commit callbacks on the same connection. Earlier work in the caller's transaction is preserved.
 - Adding two `Lustra::Interval` values now compiles and sums each interval component separately.
 - `Collection#<<` and `Collection#unlink` now raise `Lustra::SQL::OperationNotPermittedError` when the collection does not support the operation.
 - `has_many` now rejects `own_key:` without `through:` and `primary_key:` with `through:` at compile time.
