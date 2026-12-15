@@ -1579,7 +1579,9 @@ module CollectionSpec
 
           query = Tag.query.with_count(:posts, alias_name: "posts_count")
           query.to_sql.should eq(
-            "SELECT \"tags\".*, (SELECT COUNT(*) FROM \"post_tags\" WHERE \"post_tags\".\"tag_id\" = \"tags\".\"id\") AS posts_count FROM \"tags\""
+            "SELECT \"tags\".*, (SELECT COUNT(DISTINCT __lustra_target.\"id\") FROM \"post_tags\" " \
+            "INNER JOIN \"posts\" AS __lustra_target ON __lustra_target.\"id\" = \"post_tags\".\"post_id\" " \
+            "WHERE \"post_tags\".\"tag_id\" = \"tags\".\"id\") AS posts_count FROM \"tags\""
           )
 
           query.count.should eq(1)

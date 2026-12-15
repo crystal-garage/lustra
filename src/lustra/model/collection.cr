@@ -934,6 +934,8 @@ module Lustra::Model
 
     # Add a computed count column for the given association without loading the
     # associated records.
+    # A through association counts distinct target records. Pass the join
+    # table name to count links, including repeated links to the same target.
     #
     # ```
     # User.query.with_count(:posts)
@@ -1119,7 +1121,7 @@ module Lustra::Model
                 "(SELECT COUNT(*) FROM #{%relation_table_source} WHERE #{count_condition})"
               {% end %}
             {% elsif settings[:relation_type] == :has_many_through %}
-              %through_table = {{ settings[:through] }}.table
+              %through_table = Lustra::SQL.escape({{ settings[:through] }}.table)
               %through_table_source = {{ settings[:through] }}.full_table_name
 
               %own_key =
@@ -1129,7 +1131,19 @@ module Lustra::Model
                   T.table.to_s.singularize + "_id"
                 {% end %}
 
-              "(SELECT COUNT(*) FROM #{%through_table_source} WHERE #{Lustra::SQL.escape(%through_table)}.#{Lustra::SQL.escape(%own_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(T.__pkey__)})"
+              %through_key =
+                {% if settings[:foreign_key] %}
+                  "{{ settings[:foreign_key] }}"
+                {% else %}
+                  {{ settings[:type] }}.table.to_s.singularize + "_id"
+                {% end %}
+
+              # The target can be the same table as the outer owner.
+              %target_key = "__lustra_target.#{Lustra::SQL.escape({{ settings[:type] }}.__pkey__)}"
+              "(SELECT COUNT(DISTINCT #{%target_key}) FROM #{%through_table_source} " \
+                "INNER JOIN #{{{ settings[:type] }}.full_table_name} AS __lustra_target " \
+                "ON #{%target_key} = #{%through_table}.#{Lustra::SQL.escape(%through_key)} " \
+                "WHERE #{%through_table}.#{Lustra::SQL.escape(%own_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(T.__pkey__)})"
             {% end %}
           {% if settings[:relation_type] == :has_many_through %}
             when {{ settings[:through] }}.table

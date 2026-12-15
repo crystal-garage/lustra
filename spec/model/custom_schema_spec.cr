@@ -126,10 +126,10 @@ module CustomSchemaSpec
       end
     end
 
-    it "counts through rows in the configured schema" do
+    it "counts distinct through targets in the configured schema" do
       CustomSchemaSpec.with_association_tables do
         author = Author.query.where(id: 1).with_count(:categories).first!(fetch_columns: true)
-        author.attributes["categories_count"].should eq(2_i64)
+        author.attributes["categories_count"].should eq(1_i64)
       end
     end
 
