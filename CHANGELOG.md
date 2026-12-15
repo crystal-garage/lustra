@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `with_savepoint` now releases the savepoint after rollback. If an exception leaves the block, Lustra rolls back its changes and discards its commit callbacks before raising the exception again.
 - After `update_all`, the collection and its parent association now read fresh rows. The update invalidates the same association for all owners in the eager load.
 - `first`, `last` and `fetch_first` now return `nil` for `limit(0)`. `last` also respects explicit `NULLS FIRST` and `NULLS LAST` ordering.
 - Eager loading for direct `has_many` and `has_one` associations now uses the owner's key, including explicit `primary_key` attributes mapped to a different database column.

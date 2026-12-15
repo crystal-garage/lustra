@@ -144,6 +144,8 @@ module Lustra::SQL::Transaction
   end
 
   # Create a stackable transaction using savepoints.
+  # Exceptions roll back the block and its commit callbacks before propagating.
+  # Use `rollback` to resume after the block or `rollback_transaction` to cancel the whole transaction.
   #
   # Example:
   #
@@ -165,15 +167,21 @@ module Lustra::SQL::Transaction
         sp_name ||= "sp_#{@@savepoint_uid += 1}"
         @@commit_callbacks[cnx]?.try(&.size) || 0
       end
+      execute(connection_name, "SAVEPOINT #{sp_name}")
+      release = true
       begin
-        execute(connection_name, "SAVEPOINT #{sp_name}")
         yield
-        execute(connection_name, "RELEASE SAVEPOINT #{sp_name}") if cnx._in_transaction?
-      rescue RollbackError
-        if cnx._in_transaction?
-          execute(connection_name, "ROLLBACK TO SAVEPOINT #{sp_name}")
-          discard_savepoint_callbacks(cnx, callback_count)
-        end
+        nil
+      rescue e
+        release = false
+        raise e if e.is_a?(CancelTransactionError) || cnx.closed?
+
+        execute(connection_name, "ROLLBACK TO SAVEPOINT #{sp_name}")
+        discard_savepoint_callbacks(cnx, callback_count)
+        release = true
+        raise e unless e.is_a?(RollbackError)
+      ensure
+        execute(connection_name, "RELEASE SAVEPOINT #{sp_name}") if release
       end
     end
   end
