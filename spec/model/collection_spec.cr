@@ -1740,6 +1740,24 @@ module CollectionSpec
       end
     end
 
+    it "treats a zero limit as an empty collection for first and last" do
+      temporary do
+        reinit_example_models
+        User.create!(first_name: "Jane")
+        users = User.query.order_by(:id).limit(0)
+        sql = users.to_sql
+
+        users.empty?.should be_true
+        users.exists?.should be_false
+        users.count.should eq(0)
+        users.first.should be_nil
+        users.last.should be_nil
+        expect_raises(Lustra::SQL::RecordNotFoundError) { users.first! }
+        expect_raises(Lustra::SQL::RecordNotFoundError) { users.last! }
+        users.to_sql.should eq(sql)
+      end
+    end
+
     it "first / first!" do
       temporary do
         reinit_example_models
@@ -1799,6 +1817,21 @@ module CollectionSpec
 
         expect_raises(Exception, "eager-loading error") { users.first }
         users.to_sql.should eq(sql)
+      end
+    end
+
+    it "respects explicit null placement when fetching the last row" do
+      temporary do
+        reinit_example_models
+        unnamed = User.create!(first_name: "Jane")
+        named = User.create!(first_name: "John", last_name: "Smith")
+
+        users = User.query.order_by(:last_name, :asc, :nulls_first)
+        sql = users.to_sql
+        users.last!.id.should eq(named.id)
+        users.to_sql.should eq(sql)
+
+        User.query.order_by(:last_name, :desc, :nulls_last).last!.id.should eq(unnamed.id)
       end
     end
 

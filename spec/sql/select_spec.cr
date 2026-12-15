@@ -22,6 +22,15 @@ module SelectSpec
         r.to_sql.should eq "SELECT *"
       end
 
+      it "respects a zero limit when fetching the first row" do
+        query = Lustra::SQL.select("1").limit(0)
+        query.fetch_first.should be_nil
+        query.first.should be_nil
+        expect_raises(Lustra::SQL::RecordNotFoundError) { query.fetch_first! }
+        expect_raises(Lustra::SQL::RecordNotFoundError) { query.first! }
+        query.limit.should eq(0)
+      end
+
       it "duplicate itself" do
         cq_2 = complex_query.dup
         cq_2.to_sql.should eq complex_query.to_sql

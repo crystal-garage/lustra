@@ -1359,6 +1359,8 @@ module Lustra::Model
     # Get the first row from the collection query.
     # if not found, return `nil`
     def first(fetch_columns = false) : T?
+      return if limit == 0
+
       previous_order_bys = order_bys.dup
       previous_limit = limit
 
@@ -1385,17 +1387,15 @@ module Lustra::Model
     # Get the last row from the collection query.
     # if not found, return `nil`
     def last(fetch_columns = false) : T?
+      return if limit == 0
+
       previous_order_bys = order_bys.dup
       previous_limit = limit
 
       begin
         order_by("#{T.__pkey__}", :asc) if T.__pkey__ || order_bys.empty?
 
-        new_order = order_bys.map do |x|
-          Lustra::SQL::Query::OrderBy::Record.new(x.op, (x.dir == :asc ? :desc : :asc), nil)
-        end
-
-        clear_order_bys.order_by(new_order)
+        reverse_order_by
 
         limit(1).fetch do |hash|
           return Lustra::Model::Factory.build(T, hash, persisted: true, cache: @cache, fetch_columns: fetch_columns)
