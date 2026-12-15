@@ -464,31 +464,11 @@ module Lustra::Model::ClassMethods
         "(" + columns.join(", ") { |column| Lustra::SQL.escape(column) } + ")"
       end
 
-      private def self.__insert_all_row_to_h(row : NamedTuple) : Hash(String, Lustra::SQL::WriteValue)
-        out = {} of String => Lustra::SQL::WriteValue
-        row.each do |key, value|
-          out[key.to_s] = value.as(Lustra::SQL::WriteValue)
-        end
-        out
-      end
-
       private def self.__insert_all_query(rows : Array(NamedTuple), unique_by)
-        insert_rows = rows.map { |row| __insert_all_row_to_h(row) }
-        __ensure_insert_all_rows_have_same_keys(insert_rows)
-
         Lustra::SQL.insert_into(self.full_table_name)
-          .values(insert_rows)
+          .values(rows)
           .on_conflict(__insert_all_conflict_target(unique_by))
           .do_nothing
-      end
-
-      private def self.__ensure_insert_all_rows_have_same_keys(rows)
-        keys = rows.first.keys
-        rows.each do |row|
-          unless row.keys == keys
-            raise ArgumentError.new("All rows passed to insert_all must have the same keys.")
-          end
-        end
       end
 
       private def self.__insert_all_conflict_target(unique_by : Nil)
