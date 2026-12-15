@@ -531,10 +531,6 @@ module Lustra::Model::ClassMethods
         __upsert_conflict_target(unique_by.to_a.map(&.to_s))
       end
 
-      def self.columns
-        @@columns
-      end
-
       # Reset counter cache columns to their correct values.
       # This is useful when counter caches become out of sync due to direct SQL operations.
       #
