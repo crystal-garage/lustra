@@ -4,10 +4,9 @@ require "./relations/*"
 # class Model
 #   include Lustra::Model
 #
-#   has_many posts : Post, foreign_key: Model.underscore_name + "_id", no_cache : false
+#   has_many posts : Post, foreign_key: "model_id"
 #
 #   has_one passport : Passport
-#   has_many posts
 # end
 # ```
 module Lustra::Model::HasRelations
@@ -41,10 +40,6 @@ module Lustra::Model::HasRelations
     name,
     foreign_key = nil,
     primary_key = nil,
-    no_cache = false,
-    polymorphic = false,
-    foreign_key_type = nil,
-    autosave = false,
   )
     {%
       foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
@@ -57,7 +52,6 @@ module Lustra::Model::HasRelations
 
         foreign_key: foreign_key,
         primary_key: primary_key,
-        no_cache:    no_cache,
       }
     %}
   end
@@ -87,7 +81,7 @@ module Lustra::Model::HasRelations
     foreign_key = nil,
     own_key = nil,
     primary_key = nil,
-    no_cache = false,
+    *,
     polymorphic = false,
     foreign_key_type = nil,
     autosave = false,
@@ -127,7 +121,6 @@ module Lustra::Model::HasRelations
           as:               polymorphic_as,
           foreign_key_type: foreign_key_type,
 
-          no_cache:    no_cache,
           polymorphic: polymorphic,
           autosave:    autosave,
         }
@@ -145,7 +138,7 @@ module Lustra::Model::HasRelations
   macro belongs_to(
     name,
     foreign_key = nil,
-    no_cache = false,
+    *,
     primary = false,
     foreign_key_type = Int64,
     touch = nil,
@@ -191,7 +184,6 @@ module Lustra::Model::HasRelations
         foreign_key:       foreign_key,
         nilable:           nilable,
         primary:           primary,
-        no_cache:          no_cache,
         foreign_key_type:  foreign_key_type,
         touch:             touch,
         counter_cache:     counter_cache,
@@ -214,7 +206,6 @@ module Lustra::Model::HasRelations
           {{ settings[:nilable] }},
           {{ settings[:foreign_key] }},
           {{ settings[:primary] }},
-          {{ settings[:no_cache] }},
           {{ settings[:foreign_key_type] }},
           {{ settings[:touch] }},
           {{ settings[:counter_cache] }},

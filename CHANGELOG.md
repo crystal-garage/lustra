@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed the ignored `no_cache` option from all associations and the ignored `autosave`, `polymorphic` and `foreign_key_type` options from `has_one`. Use named arguments after `foreign_key` in `belongs_to` and after `primary_key` in `has_many`.
 - Removed `rollback(to)`. Use `rollback` for the innermost savepoint or `rollback_transaction` for the entire transaction.
 - Removed the expression method `between`. Use `between?` instead.
 - Removed the unused `Lustra::SQL::ExecutionError` class.

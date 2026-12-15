@@ -7,7 +7,6 @@ module Lustra::Model::Relations::BelongsToMacro
     nilable,
     foreign_key,
     primary,
-    no_cache,
     foreign_key_type,
     touch,
     counter_cache,
