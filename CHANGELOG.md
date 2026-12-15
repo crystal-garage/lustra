@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed the ignored `fetch_columns` argument from `with_*` methods for direct `has_many` and `has_one` associations. These methods always fetch the attributes needed for eager loading.
 - Removed the ignored `has_many` options `polymorphic:` and `foreign_key_type:`. Use `as:` for direct polymorphic associations.
 - Removed `CollectionBase#flag_as_polymorphic!`. Collections now use the factory registered by the model's `polymorphic` declaration for all row reads.
 - Removed the unused `Model.columns` accessor. Use `Model.schema_description.columns` for database columns or `Model.query.columns` for the query projection.

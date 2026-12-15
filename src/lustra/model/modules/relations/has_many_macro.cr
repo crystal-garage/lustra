@@ -82,7 +82,7 @@ module Lustra::Model::Relations::HasManyMacro
     class Collection
       # Eager load the has many relation {{ method_name }}.
       # Use it to avoid N+1 queries.
-      def with_{{ method_name }}(fetch_columns = false, &block : {{ relation_type }}::Collection ->) : self
+      def with_{{ method_name }}(&block : {{ relation_type }}::Collection ->) : self
         before_eager_load do |query|
           collection = query.as(typeof(self))
 
@@ -130,8 +130,8 @@ module Lustra::Model::Relations::HasManyMacro
         self
       end
 
-      def with_{{ method_name }}(fetch_columns = false)
-        with_{{ method_name }}(fetch_columns) { }
+      def with_{{ method_name }}
+        with_{{ method_name }} { }
       end
     end
   end
