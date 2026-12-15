@@ -69,8 +69,24 @@ struct Lustra::Interval
     @months = io.read_bytes(Int32, IO::ByteFormat::BigEndian)
   end
 
-  def to_s(io)
-    ""
+  def to_s(io : IO) : Nil
+    first = true
+    {
+      {@months, "months"},
+      {@days, "days"},
+      {@hours, "hours"},
+      {@minutes, "minutes"},
+      {@seconds, "seconds"},
+      {@milliseconds, "milliseconds"},
+      {@microseconds, "microseconds"},
+    }.each do |value, unit|
+      next if value.zero?
+
+      io << ' ' unless first
+      io << value << ' ' << unit
+      first = false
+    end
+    io << "0 seconds" if first
   end
 
   def to_json(json : JSON::Builder) : Nil
@@ -78,20 +94,7 @@ struct Lustra::Interval
   end
 
   def to_sql
-    o = [] of String
-
-    (o << @months.to_s << "months") unless @months.zero?
-    (o << @days.to_s << "days") unless @days.zero?
-    (o << @hours.to_s << "hours") unless @hours.zero?
-    (o << @minutes.to_s << "minutes") unless @minutes.zero?
-    (o << @seconds.to_s << "seconds") unless @seconds.zero?
-    (o << @milliseconds.to_s << "milliseconds") unless @milliseconds.zero?
-    (o << @microseconds.to_s << "microseconds") unless @microseconds.zero?
-
-    Lustra::SQL.unsafe({
-      "INTERVAL",
-      Lustra::Expression[o.join(" ")],
-    }.join(" "))
+    Lustra::SQL.unsafe("INTERVAL #{Lustra::Expression[to_s]}")
   end
 
   def +(other : self)
