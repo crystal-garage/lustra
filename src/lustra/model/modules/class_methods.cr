@@ -319,7 +319,8 @@ module Lustra::Model::ClassMethods
       # Use `save` with an `on_conflict` block when lifecycle hooks are needed.
       #
       # Pass `Lustra::SQL.unsafe` to `on_duplicate` for a custom `SET` clause.
-      # Custom conflict updates cannot be combined with `update_only`.
+      # Use `update_only` with `on_duplicate: :update` only. Each selected column
+      # must be present in every input row. An explicit nil counts as a value.
       # Returns the number of rows affected.
       def self.upsert(row : NamedTuple, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
         upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
@@ -428,15 +429,42 @@ module Lustra::Model::ClassMethods
 
       private def self.__upsert_all_query(rows : Array(NamedTuple), unique_by, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate, update_only)
         conflict_columns = __upsert_column_names(unique_by)
-        update_columns = __upsert_update_columns(rows.first.keys, conflict_columns, update_only)
+        if conflict_columns.empty? || conflict_columns.any?(&.blank?)
+          raise ArgumentError.new("unique_by requires a nonempty conflict target.")
+        end
+        if update_only && on_duplicate != :update
+          raise ArgumentError.new("update_only and conflict actions other than :update are mutually exclusive.")
+        end
 
-        query = Lustra::SQL.insert_into(self.full_table_name, rows.map { |row| build(row).to_h })
+        selected = __upsert_column_names(update_only || rows.first.keys)
+        insert_rows = rows.map do |row|
+          supplied = row.to_h.transform_keys { |key| __upsert_column_name(key.to_s) }
+          if supplied.size != row.size
+            raise ArgumentError.new("An upsert row cannot supply the same column twice.")
+          end
+          if update_only
+            selected.each do |column|
+              unless supplied.has_key?(column)
+                raise ArgumentError.new("Every upsert row must supply update_only column '#{column}'.")
+              end
+            end
+          end
+
+          values = new(supplied).to_h
+          supplied.each_key do |column|
+            raise ArgumentError.new("Unknown upsert column '#{column}'.") unless values.has_key?(column)
+          end
+          values
+        end
+
+        query = Lustra::SQL.insert_into(self.full_table_name, insert_rows)
           .on_conflict(__upsert_conflict_target(conflict_columns))
 
         case on_duplicate
         when :skip
           query.do_nothing
         when :update
+          update_columns = selected - conflict_columns
           if update_columns.empty?
             query.do_nothing
           else
@@ -448,8 +476,6 @@ module Lustra::Model::ClassMethods
             end
           end
         when Lustra::Expression::UnsafeSql
-          raise ArgumentError.new("on_duplicate and update_only are mutually exclusive.") if update_only
-
           query.do_update do |update|
             update.set(on_duplicate.to_sql)
           end
@@ -460,27 +486,23 @@ module Lustra::Model::ClassMethods
         query
       end
 
-      private def self.__upsert_column_names(unique_by : Array(Lustra::SQL::Symbolic)) : Array(String)
-        unique_by.map(&.to_s)
+      private def self.__upsert_column_names(columns) : Array(String)
+        names = [] of String
+        columns.each { |column| names << __upsert_column_name(column.to_s) }
+        names
       end
 
-      private def self.__upsert_column_names(unique_by : Tuple) : Array(String)
-        unique_by.to_a.map(&.to_s)
+      private def self.__upsert_column_name(name : String) : String
+        \\{% for db_name, settings in COLUMNS %}
+          \\{% if settings[:crystal_variable_name].stringify != db_name %}
+            return \\{{ db_name }} if name == \\{{ settings[:crystal_variable_name].stringify }}
+          \\{% end %}
+        \\{% end %}
+        name
       end
 
       private def self.__upsert_conflict_target(columns : Array(String)) : String
         "(" + columns.join(", ") { |column| Lustra::SQL.escape(column) } + ")"
-      end
-
-      private def self.__upsert_update_columns(row_columns, conflict_columns : Array(String), update_only) : Array(String)
-        selected_columns =
-          if update_only
-            update_only.map(&.to_s).to_a
-          else
-            row_columns.to_a.map(&.to_s)
-          end
-
-        selected_columns.reject { |column| conflict_columns.includes?(column) }
       end
 
       private def self.__insert_all_row_to_h(row : NamedTuple) : Hash(String, Lustra::SQL::WriteValue)
