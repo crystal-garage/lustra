@@ -520,12 +520,15 @@ module Lustra::Model
 
     # Check whether the query returns any row.
     def any? : Bool
-      cr = @cached_result
+      if rows = @cached_result
+        return !rows.empty?
+      end
+      return false if @limit == 0
 
-      return !cr.empty? if cr
+      # Replacing the projection with 1 can collapse distinct rows before OFFSET.
+      return exists? if is_distinct? || !@columns.empty?
 
-      query = dup.clear_before_query_triggers.clear_select.clear_order_bys.select("1")
-      query.limit(1) unless query.limit == 0
+      query = dup.clear_before_query_triggers.clear_order_bys.select("1").limit(1)
       query.fetch { |_| return true }
 
       false
