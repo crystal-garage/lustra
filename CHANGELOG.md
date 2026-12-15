@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed the ignored `has_many` options `polymorphic:` and `foreign_key_type:`. Use `as:` for direct polymorphic associations.
 - Removed `CollectionBase#flag_as_polymorphic!`. Collections now use the factory registered by the model's `polymorphic` declaration for all row reads.
 - Removed the unused `Model.columns` accessor. Use `Model.schema_description.columns` for database columns or `Model.query.columns` for the query projection.
 - Removed the ignored `no_cache` option from all associations and the ignored `autosave`, `polymorphic` and `foreign_key_type` options from `has_one`. Pass all options to `belongs_to` and `has_many` by name.
@@ -41,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `has_many` now rejects `own_key:` without `through:` and `primary_key:` with `through:` at compile time.
 - `Lustra::Interval` now preserves nonzero components in text and JSON strings. Zero intervals render as `0 seconds` in text, JSON and SQL.
 - `with_savepoint` now releases the savepoint after rollback. If an exception leaves the block, Lustra rolls back its changes and discards its commit callbacks before raising the exception again.
 - After `update_all`, the collection and its parent association now read fresh rows. The update invalidates the same association for all owners in the eager load.

@@ -66,6 +66,9 @@ module Lustra::Model::HasRelations
   # While a `has_many` relation returns a list of models, `has_one` returns only
   # one model when called.
   #
+  # Direct associations accept `primary_key:` and `as:`. With `through:`, use
+  # `own_key:` for the column on the join table that references the owner.
+  #
   # Example:
   #
   # ```
@@ -82,46 +85,40 @@ module Lustra::Model::HasRelations
     foreign_key = nil,
     own_key = nil,
     primary_key = nil,
-    polymorphic = false,
-    foreign_key_type = nil,
     autosave = false,
     as polymorphic_as = nil,
   )
     {%
+      foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
+
       if through != nil
+        raise "has_many #{name.var}: primary_key: cannot be used with through:" if primary_key != nil
+        raise "has_many #{name.var}: as: cannot be used with through:" if polymorphic_as != nil
+
         own_key = own_key.id if own_key.is_a?(SymbolLiteral) || own_key.is_a?(StringLiteral)
-        foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
-        foreign_key_type = foreign_key_type.id if foreign_key_type.is_a?(SymbolLiteral) || foreign_key_type.is_a?(StringLiteral)
 
         RELATIONS[name.var.id] = {
           relation_type: :has_many_through,
           type:          name.type,
 
-          through: through,
-          own_key: own_key,
-
-          foreign_key:      foreign_key,
-          foreign_key_type: foreign_key_type,
-
-          polymorphic: polymorphic,
+          through:     through,
+          own_key:     own_key,
+          foreign_key: foreign_key,
           autosave:    autosave,
         }
       else
-        foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
+        raise "has_many #{name.var}: own_key: requires through:" if own_key != nil
+
         primary_key = primary_key.id if primary_key.is_a?(SymbolLiteral) || primary_key.is_a?(StringLiteral)
         polymorphic_as = polymorphic_as.id if polymorphic_as.is_a?(SymbolLiteral) || polymorphic_as.is_a?(StringLiteral)
-        foreign_key_type = foreign_key_type.id if foreign_key_type.is_a?(SymbolLiteral) || foreign_key_type.is_a?(StringLiteral)
 
         RELATIONS[name.var.id] = {
           relation_type: :has_many,
           type:          name.type,
 
-          foreign_key:      foreign_key,
-          primary_key:      primary_key,
-          as:               polymorphic_as,
-          foreign_key_type: foreign_key_type,
-
-          polymorphic: polymorphic,
+          foreign_key: foreign_key,
+          primary_key: primary_key,
+          as:          polymorphic_as,
           autosave:    autosave,
         }
       end
