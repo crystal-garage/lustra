@@ -197,10 +197,6 @@ module Lustra::Model
     # Used for build from collection.
     @tags : Hash(String, Lustra::SQL::Any)
 
-    @polymorphic : Bool = false
-    @polymorphic_key : String?
-    @polymorphic_scope : Set(String)?
-
     # :nodoc:
     protected getter cache : Lustra::Model::QueryCache
 
@@ -259,9 +255,6 @@ module Lustra::Model
       copy.association_name = association_name
       copy.autosave = autosave?
       copy.implicit_through_distinct = implicit_through_distinct?
-      if @polymorphic && (polymorphic_key = @polymorphic_key) && (polymorphic_scope = @polymorphic_scope)
-        copy.flag_as_polymorphic!(polymorphic_key, polymorphic_scope)
-      end
       copy
     end
 
@@ -326,16 +319,6 @@ module Lustra::Model
     end
 
     # :nodoc:
-    # Used internally to fetch models if the collection is flagged as polymorphic.
-    def flag_as_polymorphic!(@polymorphic_key, scope : Enumerable(String))
-      @polymorphic = true
-      polymorphic_scope = @polymorphic_scope = Set(String).new
-      scope.each { |x| polymorphic_scope.add(x) }
-
-      self
-    end
-
-    # :nodoc:
     # Clear the current cache.
     def clear_cached_result
       @cached_result = nil
@@ -392,12 +375,7 @@ module Lustra::Model
     end
 
     private def build_fetched_model(hash : Hash(String, Lustra::SQL::Any), fetch_columns : Bool) : T
-      if @polymorphic
-        type = hash[@polymorphic_key].as(String)
-        Lustra::Model::Factory.build(type, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache).as(T)
-      else
-        Lustra::Model::Factory.build(T, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache)
-      end
+      Lustra::Model::Factory.build(T, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache)
     end
 
     private def fetch_models(fetch_columns : Bool) : Array(T)
@@ -874,7 +852,7 @@ module Lustra::Model
         order_by(Lustra::SQL.escape("#{T.__pkey__}"), :asc) if T.__pkey__ || order_bys.empty?
 
         limit(1).fetch do |hash|
-          return Lustra::Model::Factory.build(T, hash, persisted: true, cache: @cache, fetch_columns: fetch_columns)
+          return build_fetched_model(hash, fetch_columns)
         end
 
         nil
@@ -904,7 +882,7 @@ module Lustra::Model
         reverse_order_by
 
         limit(1).fetch do |hash|
-          return Lustra::Model::Factory.build(T, hash, persisted: true, cache: @cache, fetch_columns: fetch_columns)
+          return build_fetched_model(hash, fetch_columns)
         end
 
         nil
