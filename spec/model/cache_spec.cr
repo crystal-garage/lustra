@@ -18,6 +18,40 @@ class Lustra::Model::QueryCache
 end
 
 module CacheSpec
+  class Owner
+    include Lustra::Model
+
+    self.table = "cache_owners"
+    column owner_key : Int64, primary: true
+    column code : String, column_name: "public_code"
+
+    has_many items : CacheSpec::Item, foreign_key: :owner_key
+    has_one item : CacheSpec::Item, foreign_key: :owner_key
+    has_many coded_items : CacheSpec::Item, foreign_key: :owner_code, primary_key: :code
+    has_one coded_item : CacheSpec::Item, foreign_key: :owner_code, primary_key: "code"
+  end
+
+  class Item
+    include Lustra::Model
+
+    self.table = "cache_items"
+    primary_key
+    column owner_key : Int64
+    column owner_code : String
+  end
+
+  def self.with_owner_keys(&)
+    temporary do
+      Lustra::SQL.execute <<-SQL
+        CREATE TABLE cache_owners (owner_key bigint PRIMARY KEY, public_code text UNIQUE);
+        CREATE TABLE cache_items (id bigint PRIMARY KEY, owner_key bigint, owner_code text);
+        INSERT INTO cache_owners VALUES (1, 'A'), (2, 'B'), (3, 'C');
+        INSERT INTO cache_items VALUES (10, 1, 'B'), (20, 2, 'A');
+        SQL
+      yield
+    end
+  end
+
   def self.reinit
     reinit_example_models
 
@@ -35,6 +69,32 @@ module CacheSpec
 
   describe "Lustra::Model" do
     context "cache system" do
+      it "uses the owner's primary key when the child key has a different name" do
+        with_owner_keys do
+          owners = Owner.query.order_by(:owner_key)
+          expected = owners.map { |owner| {owner.items.map(&.id), owner.item.try(&.id)} }
+          expected.should eq([{[10], 10}, {[20], 20}, {[] of Int64, nil}])
+
+          loaded = owners.with_items.with_item.to_a
+          Lustra::Model::QueryCache.reset_counter
+          loaded.map { |owner| {owner.items.map(&.id), owner.item.try(&.id)} }.should eq(expected)
+          Lustra::Model::QueryCache.cache_hitted.should eq(6)
+        end
+      end
+
+      it "uses the configured owner key for both the subquery and cache lookup" do
+        with_owner_keys do
+          owners = Owner.query.order_by(:owner_key)
+          expected = owners.map { |owner| {owner.coded_items.map(&.id), owner.coded_item.try(&.id)} }
+          expected.should eq([{[20], 20}, {[10], 10}, {[] of Int64, nil}])
+
+          loaded = owners.with_coded_items.with_coded_item.to_a
+          Lustra::Model::QueryCache.reset_counter
+          loaded.map { |owner| {owner.coded_items.map(&.id), owner.coded_item.try(&.id)} }.should eq(expected)
+          Lustra::Model::QueryCache.cache_hitted.should eq(6)
+        end
+      end
+
       it "refreshes eager-loaded associations when the same query is executed again" do
         temporary do
           reinit_example_models

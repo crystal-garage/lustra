@@ -50,7 +50,7 @@ module Lustra::Model::Relations::HasManyMacro
       query.where { raw(%type_key) == self.class.name } if %type_key
 
       if cache && cache.active?("{{ method_name }}")
-        arr = cache.hit("{{ method_name }}", self.__pkey_column__.to_sql_value, {{ relation_type }})
+        arr = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }})
         query.with_cached_result(arr)
       end
 
@@ -85,7 +85,6 @@ module Lustra::Model::Relations::HasManyMacro
       def with_{{ method_name }}(fetch_columns = false, &block : {{ relation_type }}::Collection ->) : self
         before_eager_load do |query|
           collection = query.as(typeof(self))
-          %primary_key = {{ (primary_key || "#{relation_type}.__pkey__").id }}
 
           %foreign_key =
             {% if foreign_key %}
@@ -105,8 +104,7 @@ module Lustra::Model::Relations::HasManyMacro
 
           %type_value = {{ self_type }}.name
 
-          #SELECT * FROM foreign WHERE foreign_key IN ( SELECT primary_key FROM users )
-          sub_query = collection.key_subquery(%primary_key)
+          sub_query = collection.owner_key_subquery({{ primary_key ? primary_key.stringify : nil }})
 
           qry = {{ relation_type }}.query.where { raw(%foreign_key).in?(sub_query) }
           qry.where { raw(%type_key) == %type_value } if %type_key

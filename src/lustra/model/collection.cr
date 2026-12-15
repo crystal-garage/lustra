@@ -1479,6 +1479,18 @@ module Lustra::Model
       self
     end
 
+    # Direct associations name an owner attribute, which can map to a
+    # different database column.
+    protected def owner_key_subquery(attribute : String?)
+      key = attribute || T.__pkey__
+      {% for name, column in T::COLUMNS %}
+        {% if column[:crystal_variable_name].stringify != name %}
+          return key_subquery({{ name }}) if key == {{ column[:crystal_variable_name].stringify }}
+        {% end %}
+      {% end %}
+      key_subquery(key)
+    end
+
     # Build a single-column key query while preserving selected expressions
     # required by ordering and pagination in the inner query.
     protected def key_subquery(column : String, source : CollectionBase(T) = dup)
