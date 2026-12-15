@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Counter caches now require the parent and child to use the same connection. `reset_counters` counts rows in the child model's configured schema, even when other schemas have tables with the same name.
 - `destroy` now decrements the counter for the parent stored on the deleted row, even when the child is stale or has an unsaved parent change.
 - `has_many` and `has_one` joins now use the database column mapped to the owner's key.
 - `unlink` on a `has_many through:` association now deletes the link using the join model's configured schema and connection.

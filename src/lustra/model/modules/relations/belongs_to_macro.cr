@@ -299,24 +299,6 @@ module Lustra::Model::Relations::BelongsToMacro
           .where { var(parent_class.__pkey__) == parent_id }
           .execute(parent_class.connection)
       end
-
-      # Register counter cache information with the parent class at runtime.
-      # Add initialization code to register counter cache when the class is loaded.
-      {% if counter_cache == true %}
-        # generate code that interpolates Model.table at runtime
-        {{ relation_type }}.register_counter_cache(
-          {{ self_type }},
-          "#{ {{ self_type }}.table }_count",
-          {{ foreign_key.id.stringify }}
-        )
-      {% else %}
-        {{ relation_type }}.register_counter_cache(
-          {{ self_type }},
-          {{ counter_cache.id.stringify }},
-          {{ foreign_key.id.stringify }}
-        )
-      {% end %}
-
     {% end %}
 
     __on_init__ do
@@ -336,6 +318,11 @@ module Lustra::Model::Relations::BelongsToMacro
       {% end %}
 
       {% if counter_cache %}
+        {{ relation_type }}.register_counter_cache(
+          {{ self_type }},
+          {{ counter_cache == true ? nil : counter_cache.id.stringify }},
+          {{ foreign_key.id.stringify }}
+        )
         {{ self_type }}.after(:create) do |mdl|
           mdl.as(self)._bt_increment_parent_counter_cache_{{ method_name }}(
             touch_parent: {{ touch == true }}

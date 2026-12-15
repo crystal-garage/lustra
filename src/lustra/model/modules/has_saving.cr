@@ -38,6 +38,7 @@ module Lustra::Model::HasSaving
       # users = User.import(users)
       # ```
       def self.import(array : Enumerable(self), on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
+        __validate_counter_caches!
         array.each do |item|
           raise "One of your model is persisted while calling import" if item.persisted?
         end
@@ -231,6 +232,7 @@ module Lustra::Model::HasSaving
   def destroy
     return false unless persisted?
 
+    self.class.__validate_counter_caches!
     with_triggers(:destroy) do
       return false unless delete_record(with_counters: true)
     end
@@ -400,6 +402,7 @@ module Lustra::Model::HasSaving
   private def save_record(on_conflict : (Lustra::SQL::InsertQuery ->)?, save_associations : Bool)
     return false if self.class.read_only?
 
+    self.class.__validate_counter_caches!
     with_save_transaction do |cnx|
       register_save_rollback(cnx)
       trigger_before_events(:save)

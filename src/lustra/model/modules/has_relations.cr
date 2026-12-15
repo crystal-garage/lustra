@@ -247,6 +247,13 @@ module Lustra::Model::HasRelations
       {% end %}
     {% end %}
 
+    # :nodoc:
+    def self.__validate_counter_caches!
+      {% for name in counter_keys.keys %}
+        {{ RELATIONS[name][:type] }}.__check_counter_connection!(self)
+      {% end %}
+    end
+
     {% unless counter_keys.empty? %}
       # A stale or edited child may reference a different parent than the deleted row.
       private def destroy_row(query)

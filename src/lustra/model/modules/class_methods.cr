@@ -5,16 +5,23 @@ module Lustra::Model::ClassMethods
     macro included # When included into final Model
       # :nodoc:
       # Registry for counter caches pointing to this model
-      COUNTER_CACHES = {} of String => NamedTuple(counter_column: String, foreign_key: String)
+      COUNTER_CACHES = {} of String => NamedTuple(counter_column: String?, foreign_key: String)
 
       # Register a counter cache for this model using model class
-      def self.register_counter_cache(association_model : Class, counter_column : String, foreign_key : String)
-        association_name = association_model.table.to_s
-
-        COUNTER_CACHES[association_name] = {
+      def self.register_counter_cache(association_model : Class, counter_column : String?, foreign_key : String)
+        COUNTER_CACHES[association_model.name] = {
           counter_column: counter_column,
           foreign_key: foreign_key,
         }
+      end
+
+      # :nodoc:
+      def self.__check_counter_connection!(child)
+        return if connection == child.connection
+
+        raise Lustra::SQL::OperationNotPermittedError.new(
+          "Counter cache requires #{self.name} (#{connection}) and #{child.name} (#{child.connection}) to use the same connection."
+        )
       end
 
       macro inherited #Polymorphism
@@ -558,24 +565,24 @@ module Lustra::Model::ClassMethods
       # ```
       def self.reset_counters(id, *counter_models)
         counter_models.each do |counter_model|
-          association_name = counter_model.table.to_s
-
-          counter_info = COUNTER_CACHES[association_name]?
-
-          unless counter_info
+          unless COUNTER_CACHES.has_key?(counter_model.name)
             raise "Counter cache for #{counter_model.name} not found for #{self.name}"
           end
+          __check_counter_connection!(counter_model)
+        end
 
-          # Count actual records using direct SQL query
+        counter_models.each do |counter_model|
+          counter_info = COUNTER_CACHES[counter_model.name]
+          counter_column = counter_info[:counter_column] || "#{counter_model.table}_count"
           actual_count = Lustra::SQL
             .select("COUNT(*)")
-            .from(association_name)
-            .where { raw(counter_info[:foreign_key]) == id }
+            .from(counter_model.full_table_name)
+            .where { var(counter_info[:foreign_key]) == id }
             .use_connection(@@connection)
             .scalar(Int64)
 
           # Update counter column directly (bypassing callbacks)
-          update_counters(id, {counter_info[:counter_column] => actual_count})
+          update_counters(id, {counter_column => actual_count})
         end
       end
 
