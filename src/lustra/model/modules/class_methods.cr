@@ -282,38 +282,35 @@ module Lustra::Model::ClassMethods
       # Insert one row with one SQL statement.
       #
       # This bypasses model instantiation, validations, and callbacks.
+      # Supply timestamps in the row or use database defaults.
       # Returns the number of rows affected.
-      def self.insert(row : NamedTuple, unique_by = nil, record_timestamps = nil) : Int64
-        insert_all([row], unique_by: unique_by, record_timestamps: record_timestamps)
+      def self.insert(row : NamedTuple, unique_by = nil) : Int64
+        insert_all([row], unique_by: unique_by)
       end
 
       # Insert one row and return selected columns as a typed tuple.
-      def self.insert(row : NamedTuple, *, returning : T, unique_by = nil, record_timestamps = nil) forall T
-        insert_all(
-          [row],
-          returning: returning,
-          unique_by: unique_by,
-          record_timestamps: record_timestamps
-        ).first?
+      def self.insert(row : NamedTuple, *, returning : T, unique_by = nil) forall T
+        insert_all([row], returning: returning, unique_by: unique_by).first?
       end
 
       # Insert many rows with one SQL statement.
       #
       # This bypasses model instantiation, validations, and callbacks.
+      # Supply timestamps in each row or use database defaults.
       #
       # By default, duplicate rows are skipped by any unique index PostgreSQL
       # reports during `ON CONFLICT DO NOTHING`.
-      def self.insert_all(rows : Array(NamedTuple), unique_by = nil, record_timestamps = nil) : Int64
+      def self.insert_all(rows : Array(NamedTuple), unique_by = nil) : Int64
         return 0_i64 if rows.empty?
 
-        __insert_all_query(rows, unique_by, record_timestamps).execute_and_count(@@connection)
+        __insert_all_query(rows, unique_by).execute_and_count(@@connection)
       end
 
       # Insert many rows and return selected columns as typed tuples.
-      def self.insert_all(rows : Array(NamedTuple), *, returning : T, unique_by = nil, record_timestamps = nil) forall T
+      def self.insert_all(rows : Array(NamedTuple), *, returning : T, unique_by = nil) forall T
         return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
 
-        __insert_all_query(rows, unique_by, record_timestamps).execute_returning(returning, @@connection)
+        __insert_all_query(rows, unique_by).execute_returning(returning, @@connection)
       end
 
       # Insert or update a single row by conflict target.
@@ -494,9 +491,7 @@ module Lustra::Model::ClassMethods
         out
       end
 
-      private def self.__insert_all_query(rows : Array(NamedTuple), unique_by, record_timestamps)
-        raise ArgumentError.new("insert_all does not support record_timestamps yet.") if record_timestamps
-
+      private def self.__insert_all_query(rows : Array(NamedTuple), unique_by)
         insert_rows = rows.map { |row| __insert_all_row_to_h(row) }
         __ensure_insert_all_rows_have_same_keys(insert_rows)
 
