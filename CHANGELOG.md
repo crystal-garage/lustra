@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON deserialization now reads mapped database keys such as `OwnerKey` and assigns values to the corresponding model attributes.
 - `any?` and `empty?` now preserve selected columns when checking for rows, so an offset after `DISTINCT` returns the correct result.
 - Subclasses now include inherited columns in `changed?`, `changed` and `changes`. Successful saves clear the change flags on inherited columns.
 - A `belongs_to` association named `parent` now compiles with `counter_cache` or `touch` enabled.
