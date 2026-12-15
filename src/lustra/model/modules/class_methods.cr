@@ -329,106 +329,54 @@ module Lustra::Model::ClassMethods
       # Use `update_only` with `on_duplicate: :update` only. Each selected column
       # must be present in every input row. An explicit nil counts as a value.
       # Returns the number of rows affected.
-      def self.upsert(row : NamedTuple, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
-      end
-
-      # Insert or update one row and return selected columns as a typed tuple.
-      def self.upsert(row : NamedTuple, *, returning : T, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        upsert_all(
-          [row],
-          unique_by: unique_by,
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        ).first?
-      end
-
-      # Insert or update a single row by array conflict target.
-      def self.upsert(row : NamedTuple, unique_by : Array(Lustra::SQL::Symbolic), on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
-      end
-
-      # :ditto:
-      def self.upsert(row : NamedTuple, unique_by : Array(Lustra::SQL::Symbolic), *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        upsert_all(
-          [row],
-          unique_by: unique_by,
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        ).first?
-      end
-
-      # Insert or update a single row by composite conflict target.
+      #
+      # Pass a column name, an array or a tuple to `unique_by`. It defaults to the primary key.
       #
       # ```
       # Model.upsert({tenant_id: 1, slug: "intro", title: "Intro"}, unique_by: {:tenant_id, :slug})
       # ```
-      def self.upsert(row : NamedTuple, unique_by : Tuple, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
+      def self.upsert(
+        row : NamedTuple,
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) : Int64
+        upsert_all([row], unique_by, on_duplicate, update_only)
       end
 
-      # :ditto:
-      def self.upsert(row : NamedTuple, unique_by : Tuple, *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        upsert_all(
-          [row],
-          unique_by: unique_by,
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        ).first?
+      # Return the selected columns as a typed tuple, or nil if the row was skipped.
+      def self.upsert(
+        row : NamedTuple,
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        *,
+        returning : T,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) forall T
+        upsert_all([row], unique_by, returning: returning, on_duplicate: on_duplicate, update_only: update_only).first?
       end
 
-      # Insert or update many rows by conflict target.
-      #
-      # Returns the number of rows affected.
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
+      # Insert or update many rows and return the number of rows affected.
+      def self.upsert_all(
+        rows : Array(NamedTuple),
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) : Int64
         return 0_i64 if rows.empty?
 
-        upsert_all(rows, unique_by: {unique_by}, on_duplicate: on_duplicate, update_only: update_only)
+        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_and_count(@@connection)
       end
 
       # Insert or update many rows and return selected columns as typed tuples.
-      def self.upsert_all(rows : Array(NamedTuple), *, returning : T, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
-
-        upsert_all(
-          rows,
-          unique_by: {unique_by},
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        )
-      end
-
-      # Insert or update many rows by array conflict target.
-      #
-      # Returns the number of rows affected.
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Array(Lustra::SQL::Symbolic), on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        return 0_i64 if rows.empty?
-
-        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_and_count(@@connection)
-      end
-
-      # :ditto:
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Array(Lustra::SQL::Symbolic), *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
-
-        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_returning(returning, @@connection)
-      end
-
-      # Insert or update many rows by composite conflict target.
-      #
-      # Returns the number of rows affected.
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Tuple, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        return 0_i64 if rows.empty?
-
-        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_and_count(@@connection)
-      end
-
-      # :ditto:
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Tuple, *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
+      def self.upsert_all(
+        rows : Array(NamedTuple),
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        *,
+        returning : T,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) forall T
         return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
 
         __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_returning(returning, @@connection)
@@ -491,6 +439,10 @@ module Lustra::Model::ClassMethods
         end
 
         query
+      end
+
+      private def self.__upsert_column_names(column : Lustra::SQL::Symbolic) : Array(String)
+        [__upsert_column_name(column.to_s)]
       end
 
       private def self.__upsert_column_names(columns) : Array(String)
