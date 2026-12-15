@@ -193,20 +193,29 @@ module Lustra::Model::HasSaving
   #
   # Returns `true` if successfully deleted, `false` otherwise.
   def delete
+    delete_record(with_counters: false)
+  end
+
+  private def delete_record(with_counters : Bool)
     return false unless persisted?
 
-    affected =
+    query =
       Lustra::SQL
         .delete(self.class.full_table_name)
         .where { var(self.class.__pkey__) == __pkey__ }
-        .execute_and_count(@@connection)
+        .use_connection(@@connection)
 
-    return false if affected.zero?
+    deleted = with_counters ? destroy_row(query) : query.execute_and_count > 0
+    return false unless deleted
 
     @persisted = false
     clear_change_flags
 
     true
+  end
+
+  private def destroy_row(query)
+    query.execute_and_count > 0
   end
 
   # Destroy the model from the database WITH callbacks and validations.
@@ -223,7 +232,7 @@ module Lustra::Model::HasSaving
     return false unless persisted?
 
     with_triggers(:destroy) do
-      return false unless delete
+      return false unless delete_record(with_counters: true)
     end
 
     true

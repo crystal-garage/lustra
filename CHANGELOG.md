@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `destroy` now decrements the counter for the parent stored on the deleted row, even when the child is stale or has an unsaved parent change.
 - `has_many` and `has_one` joins now use the database column mapped to the owner's key.
 - `unlink` on a `has_many through:` association now deletes the link using the join model's configured schema and connection.
 - Copies of joined model queries now preserve the model's default column selection. Joined columns with the same name no longer overwrite model values.

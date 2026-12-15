@@ -194,8 +194,12 @@ module Lustra::Model::HasRelations
   # :nodoc:
   # Generate the relations by calling the macro
   macro __generate_relations__
+    {% counter_keys = {} of Nil => Nil %}
     {% for name, settings in RELATIONS %}
       {% if settings[:relation_type] == :belongs_to %}
+        {% if settings[:counter_cache] %}
+          {% counter_keys[name] = settings[:foreign_key] ? settings[:foreign_key].stringify : name.stringify.underscore + "_id" %}
+        {% end %}
         Relations::BelongsToMacro.generate(
           {{ @type }},
           {{ name }},
@@ -241,6 +245,22 @@ module Lustra::Model::HasRelations
       {% else %}
         {% raise "I don't know this relation: #{settings[:relation_type]}" %}
       {% end %}
+    {% end %}
+
+    {% unless counter_keys.empty? %}
+      # A stale or edited child may reference a different parent than the deleted row.
+      private def destroy_row(query)
+        keys = {{ counter_keys.values }}.map { |key| Lustra::SQL.escape(key) }
+        deleted = nil
+        query.returning(keys.join(", ")).fetch { |row| deleted = row }
+        return false unless row = deleted
+
+        {% for name, key in counter_keys %}
+          parent_id = row[{{ key }}]
+          _bt_adjust_counter_{{ name }}({{ RELATIONS[name][:type] }}, parent_id, -1) unless parent_id.nil?
+        {% end %}
+        true
+      end
     {% end %}
   end
 end

@@ -234,7 +234,7 @@ module Lustra::Model::Relations::BelongsToMacro
     {% if counter_cache %}
       # :nodoc:
       # Execute atomic counter cache update
-      def _bt_update_parent_counter_cache_{{ method_name }}(delta : Int32, touch_parent = false)
+      def _bt_increment_parent_counter_cache_{{ method_name }}(touch_parent = false)
         {% if nilable %}
           parent = {{ method_name }}
 
@@ -243,7 +243,7 @@ module Lustra::Model::Relations::BelongsToMacro
           parent = {{ method_name }}
         {% end %}
 
-        _bt_adjust_counter_{{ method_name }}(parent.class, parent.__pkey__, delta, touch_parent)
+        _bt_adjust_counter_{{ method_name }}(parent.class, parent.__pkey__, 1, touch_parent)
         parent.reload if touch_parent
       end
 
@@ -337,13 +337,9 @@ module Lustra::Model::Relations::BelongsToMacro
 
       {% if counter_cache %}
         {{ self_type }}.after(:create) do |mdl|
-          mdl.as(self)._bt_update_parent_counter_cache_{{ method_name }}(
-            1,
+          mdl.as(self)._bt_increment_parent_counter_cache_{{ method_name }}(
             touch_parent: {{ touch == true }}
           )
-        end
-        {{ self_type }}.after(:destroy) do |mdl|
-          mdl.as(self)._bt_update_parent_counter_cache_{{ method_name }}(-1)
         end
       {% end %}
     end
