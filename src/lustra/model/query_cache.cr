@@ -61,17 +61,4 @@ class Lustra::Model::QueryCache
     @cache_activation.delete(relation_name)
     @cache.reject! { |key, _| key.relation_name == relation_name }
   end
-
-  # Perform operations with the cache, then clear it.
-  def with_cache(&)
-    yield
-  ensure
-    clear
-  end
-
-  # Empty the cache and mark all relations as inactive.
-  def clear
-    @cache.clear
-    @cache_activation.clear
-  end
 end

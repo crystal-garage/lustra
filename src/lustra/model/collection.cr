@@ -303,15 +303,6 @@ module Lustra::Model
     end
 
     # :nodoc:
-    # Set a query cache on this Collection. Fetching and enumeration will use
-    # the cache instead of calling SQL.
-    def cached(cache : Lustra::Model::QueryCache)
-      @cache = cache
-
-      self
-    end
-
-    # :nodoc:
     def with_cached_result(r : Array(T), @cached_association = nil)
       @cached_result = r
 
