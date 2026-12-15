@@ -1,8 +1,5 @@
 module Lustra::Model::HasScope
   macro included
-    # Storage for default scope block at class level
-    @@__default_scope_block__ : Proc(Nil)? = nil
-
     # A scope allow you to filter in a very human way a set of data.
     #
     # Usage:

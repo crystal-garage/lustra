@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed the unused `Lustra::Util.hash_union` method and `Lustra::Util.to_proc` macro.
 - Removed the unused cache helpers `CollectionBase#cached`, `QueryCache#with_cache` and `QueryCache#clear`.
 - Removed the ignored `fetch_columns` argument from `with_*` methods for direct `has_many` and `has_one` associations. These methods always fetch the attributes needed for eager loading.
 - Removed the ignored `has_many` options `polymorphic:` and `foreign_key_type:`. Use `as:` for direct polymorphic associations.
