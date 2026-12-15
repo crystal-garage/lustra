@@ -35,6 +35,19 @@ module CounterSafetySpec
       counter_cache: :children_count
   end
 
+  class OptionalChild
+    include Lustra::Model
+
+    self.table = "counter_safety_children"
+
+    column id : Int32, primary: true, presence: false
+
+    belongs_to owner : Parent?,
+      foreign_key: "parent_id",
+      foreign_key_type: String,
+      counter_cache: :children_count
+  end
+
   class SecondaryParent
     include Lustra::Model
 
@@ -67,6 +80,77 @@ module CounterSafetySpec
   end
 
   describe "counter helpers" do
+    it "moves the stored parent's count even when a stale copy changes the foreign key" do
+      temporary do
+        create_tables
+        first = Parent.create!(id: "first'id")
+        second = Parent.create!(id: "second'id")
+        third = Parent.create!(id: "third'id")
+        child = Child.create!(owner: first)
+        stale = Child.find!(child.id)
+
+        child.owner = second
+        child.save!
+        first.reload.children_count.should eq(0)
+        second.reload.children_count.should eq(1)
+
+        stale.update!(parent_id: third.id)
+        [first, second, third].each do |parent|
+          parent.reload.children_count.should eq(Child.query.where(parent_id: parent.id).count)
+        end
+      end
+    end
+
+    it "adjusts only the non-nil side of an optional association" do
+      temporary do
+        create_tables
+        Lustra::SQL.execute("ALTER TABLE counter_safety_children ALTER COLUMN parent_id DROP NOT NULL")
+        parent = Parent.create!(id: "parent")
+        child = OptionalChild.create!(parent_id: nil)
+
+        child.owner = parent
+        child.save!
+        parent.reload.children_count.should eq(1)
+        child.owner = nil
+        child.save!
+        parent.reload.children_count.should eq(0)
+      end
+    end
+
+    it "does not write counters when the parent stays the same" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        child = Child.create!(owner: parent).reload
+        child.parent_id_column.dirty!
+        queries = capture_queries { child.save! }
+
+        queries.any?(&.starts_with?(%(UPDATE "counter_safety_children"))).should be_true
+        queries.none?(&.starts_with?(%(UPDATE "counter_safety_parents"))).should be_true
+        parent.reload.children_count.should eq(1)
+      end
+    end
+
+    it "rolls back the child and both counters together" do
+      temporary do
+        create_tables
+        first = Parent.create!(id: "first")
+        second = Parent.create!(id: "second")
+        child = Child.create!(owner: first)
+
+        Lustra::SQL.with_savepoint do
+          child.update!(parent_id: second.id)
+          first.reload.children_count.should eq(0)
+          second.reload.children_count.should eq(1)
+          Lustra::SQL.rollback
+        end
+
+        child.reload.parent_id.should eq(first.id)
+        first.reload.children_count.should eq(1)
+        second.reload.children_count.should eq(0)
+      end
+    end
+
     it "raises without changing local state when the persisted row no longer exists" do
       temporary do
         create_tables

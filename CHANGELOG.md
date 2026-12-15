@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saving a child with a different `belongs_to` parent now decrements the old parent's counter cache and increments the new parent's counter cache. Optional associations also update the count when a parent is assigned or removed.
 - When a model write affects no rows, `save`, `delete` and `destroy` return `false` and preserve pending changes. `save!` raises `Lustra::Model::InvalidError`. Direct column updates raise `Lustra::SQL::RecordNotFoundError`.
 - `Model.import` now returns an empty array for an empty batch without inserting a row or calling the conflict handler.
 - Successful model saves now run `after(:save)` once. If the callback raises, the model retains its pending changes for a retry.

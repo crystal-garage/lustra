@@ -16,6 +16,11 @@ module Lustra::Model::HasSaving
     macro included # When included into final Model
       class_property? read_only : Bool = false
 
+      # Counter-cached associations wrap this write. Direct updates bypass it.
+      private def update_with_counter_cache(columns)
+        update_row(columns)
+      end
+
       # Import a batch of models in one SQL insert query.
       # Each model must be non-persisted.
       # An empty batch returns an empty array without executing a query.
@@ -427,7 +432,7 @@ module Lustra::Model::HasSaving
     if persisted?
       h = update_h
 
-      if !h.empty? && update_row(h).zero?
+      if !h.empty? && update_with_counter_cache(h).zero?
         add_error("Update affected no rows")
         return false
       end

@@ -244,6 +244,43 @@ module Lustra::Model::Relations::BelongsToMacro
           parent = {{ method_name }}
         {% end %}
 
+        _bt_adjust_counter_{{ method_name }}(parent.class, parent.__pkey__, delta, touch_parent)
+        parent.reload if touch_parent
+      end
+
+      private def update_with_counter_cache(columns)
+        key = {{ foreign_key.id.stringify }}
+        return previous_def unless columns.has_key?(key)
+
+        # A partial or stale model may not know the current parent. Lock the
+        # child until the write and both counter changes have finished.
+        row =
+          Lustra::SQL
+            .select(Lustra::SQL.escape(key))
+            .from(self.class.full_table_name)
+            .where { var(self.class.__pkey__) == __pkey__ }
+            .use_connection(self.class.connection)
+            .with_lock
+            .fetch_first
+
+        return 0_i64 unless row
+
+        old_id = row[key]
+        new_id = self.{{ foreign_key.id }}
+
+        affected = previous_def
+
+        return affected if affected.zero? || old_id == new_id
+
+        # Opposite moves must acquire parent locks in the same order.
+        [{old_id, -1}, {new_id, 1}].sort_by! { |id, _| id.to_s }.each do |id, delta|
+          _bt_adjust_counter_{{ method_name }}({{ relation_type }}, id, delta) unless id.nil?
+        end
+
+        affected
+      end
+
+      private def _bt_adjust_counter_{{ method_name }}(parent_class, parent_id, delta, touch_parent = false)
         {% if counter_cache == true %}
           counter_column_name = "#{self.class.table}_count"
         {% else %}
@@ -258,12 +295,10 @@ module Lustra::Model::Relations::BelongsToMacro
         updates["updated_at"] = Time.local if touch_parent
 
         Lustra::SQL
-          .update(parent.class.full_table_name)
+          .update(parent_class.full_table_name)
           .set(updates)
-          .where { raw(parent.class.__pkey__) == parent.__pkey__ }
-          .execute(parent.class.connection)
-
-        parent.reload if touch_parent
+          .where { var(parent_class.__pkey__) == parent_id }
+          .execute(parent_class.connection)
       end
 
       # Register counter cache information with the parent class at runtime.
