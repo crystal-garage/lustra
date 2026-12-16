@@ -99,7 +99,19 @@ module Lustra::Model::ClassMethods
         # You may want to copy the collection by calling `dup`
         #
         # See `Lustra::Model::CollectionBase`
-        class Collection < Lustra::Model::CollectionBase(\\{{@type}}); end
+        class Collection < Lustra::Model::CollectionBase(\\{{@type}})
+          include DefaultScope
+        end
+
+        # :nodoc:
+        def self.__build_query__(*, scoped : Bool)
+          query = Collection.new.use_connection(connection).from(full_table_name)
+          query.__apply_default_scope__ if scoped && query.responds_to?(:__apply_default_scope__)
+          \\{% if POLYMORPHISM_SETTINGS[:through] && !@type.abstract? %}
+            query.where { \\{{ POLYMORPHISM_SETTINGS[:through].id }} == self.name }
+          \\{% end %}
+          query
+        end
 
         __generate_relations__
         __generate_columns__
@@ -109,15 +121,7 @@ module Lustra::Model::ClassMethods
       # Return a new query `SELECT * FROM [my_model_table]`. It can be refined after that.
       # Automatically applies default_scope if defined.
       def self.query
-        q = Collection.new.use_connection(connection).from(self.full_table_name)
-        # Apply default scope if the method exists
-        q.responds_to?(:__apply_default_scope__) ? q.__apply_default_scope__ : q
-      end
-
-      # :nodoc:
-      # Internal method used by Collection#unscoped to get a clean query.
-      def self.__unscoped_query__
-        Collection.new.use_connection(connection).from(self.full_table_name)
+        __build_query__(scoped: true)
       end
 
       # Return an empty, chainable collection (Rails-like `.none`).

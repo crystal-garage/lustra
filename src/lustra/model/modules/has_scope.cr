@@ -1,5 +1,11 @@
 module Lustra::Model::HasScope
   macro included
+    macro included
+      # Each model collection includes the nearest default scope.
+      module DefaultScope
+      end
+    end
+
     # A scope allow you to filter in a very human way a set of data.
     #
     # Usage:
@@ -74,24 +80,15 @@ module Lustra::Model::HasScope
     # Post.query.unscoped.count # Works with any query method
     # ```
     macro default_scope(&block)
-      macro finished
-        class Collection
-          def __apply_default_scope__
-            \{{yield}}
-            return self
-          end
+      module DefaultScope
+        def __apply_default_scope__
+          \{{yield}}
+          return self
+        end
 
-          # Remove default scope from this query chain.
-          # Returns a new collection without the default scope applied.
-          #
-          # ```
-          # Post.query.unscoped              # No default scope
-          # Post.query.unscoped.count        # Count all records
-          # Post.query.where(...).unscoped   # Start fresh without scope
-          # ```
-          def unscoped
-            \{{@type}}.__unscoped_query__
-          end
+        # Start a new query without the default scope, preserving the model type.
+        def unscoped
+          item_class.__build_query__(scoped: false)
         end
       end
     end

@@ -1,6 +1,20 @@
 require "../spec_helper"
 
 module PolymorphismSpec
+  class ScopedRecord
+    include Lustra::Model
+
+    self.schema = "polymorphism_spec"
+    self.table = "scoped_records"
+    primary_key
+    polymorphic through: "kind"
+    column visible : Bool
+    default_scope { where { visible == true } }
+  end
+
+  class ScopedChild < ScopedRecord
+  end
+
   # MODELS POLYMORPHISM
   abstract class AbstractClass
     include Lustra::Model
@@ -54,6 +68,26 @@ module PolymorphismSpec
   end
 
   describe "Lustra::Model::IsPolymorphic" do
+    it "keeps the configured schema and default scope for concrete bases and subclasses" do
+      temporary do
+        Lustra::SQL.execute <<-SQL
+          CREATE SCHEMA polymorphism_spec;
+          CREATE TABLE polymorphism_spec.scoped_records (id bigint PRIMARY KEY, kind text, visible boolean);
+          CREATE TEMP TABLE scoped_records (LIKE polymorphism_spec.scoped_records);
+          INSERT INTO polymorphism_spec.scoped_records VALUES
+            (1, '#{ScopedRecord.name}', true), (2, '#{ScopedRecord.name}', false),
+            (3, '#{ScopedChild.name}', true), (4, '#{ScopedChild.name}', false);
+          INSERT INTO scoped_records VALUES
+            (5, '#{ScopedRecord.name}', true), (6, '#{ScopedChild.name}', true);
+          SQL
+
+        ScopedRecord.query.map(&.id).should eq([1_i64])
+        ScopedChild.query.map(&.id).should eq([3_i64])
+        ScopedRecord.query.unscoped.map(&.id).sort!.should eq([1_i64, 2_i64])
+        ScopedChild.query.unscoped.map(&.id).sort!.should eq([3_i64, 4_i64])
+      end
+    end
+
     it "has a field telling you if the model class is polymorphic" do
       AbstractClass.polymorphic?.should be_true
       ConcreteClass1.polymorphic?.should be_true

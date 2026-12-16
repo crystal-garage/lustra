@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Polymorphic queries now use the configured schema, connection and default scope. Subclasses inherit these settings unless they override them. `unscoped` keeps the model type filter.
 - `reset_counters` now counts every association from a child model to the same parent model. It adds the counts when associations share a counter column.
 - Model callbacks now run at every inheritance level. Subclasses register their own association callbacks without repeating inherited callbacks.
 - Associations declared on a subclass no longer appear on its parent or siblings. Subclasses still inherit parent associations and can override them by name.

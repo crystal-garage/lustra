@@ -12,8 +12,10 @@ module Lustra::Model::HasColumns
       macro inherited
         # Reset COLUMNS constants
         COLUMNS = {} of Nil => Nil
-        # The table is the same as the parent table.
-        self.table = \\{{@type.ancestors.first}}.table
+        # Subclasses share the parent table and its database settings.
+        self.table = \\{{@type.superclass}}.table
+        self.schema = \\{{@type.superclass}}.schema
+        self.connection = \\{{@type.superclass}}.connection
       end
     end
   end
