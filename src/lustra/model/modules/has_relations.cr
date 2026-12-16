@@ -14,6 +14,11 @@ module Lustra::Model::HasRelations
     macro included # In RealModel
       # :nodoc:
       RELATIONS = {} of Nil => Nil
+
+      macro inherited
+        # :nodoc:
+        RELATIONS = {} of Nil => Nil
+      end
     end
   end
 
@@ -194,6 +199,12 @@ module Lustra::Model::HasRelations
   # :nodoc:
   # Generate the relations by calling the macro
   macro __generate_relations__
+    {% if @type.superclass < Lustra::Model %}
+      {% for name, settings in @type.superclass.constant(:RELATIONS) %}
+        {% RELATIONS[name] = settings unless RELATIONS.has_key?(name) %}
+      {% end %}
+    {% end %}
+
     {% counter_keys = {} of Nil => Nil %}
     {% for name, settings in RELATIONS %}
       {% if settings[:relation_type] == :belongs_to %}
