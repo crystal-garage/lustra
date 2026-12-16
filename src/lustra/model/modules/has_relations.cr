@@ -283,9 +283,11 @@ module Lustra::Model::HasRelations
       {% end %}
     end
 
-    {% unless counter_keys.empty? %}
-      # A stale or edited child may reference a different parent than the deleted row.
-      private def destroy_row(query)
+    private def destroy_row(query)
+      {% if counter_keys.empty? %}
+        query.execute_and_count > 0
+      {% else %}
+        # A stale or edited child may reference a different parent than the deleted row.
         keys = {{ counter_keys.values }}.map { |key| Lustra::SQL.escape(key) }
         deleted = nil
         query.returning(keys.join(", ")).fetch { |row| deleted = row }
@@ -296,7 +298,7 @@ module Lustra::Model::HasRelations
           _bt_adjust_counter_{{ name }}({{ RELATIONS[name][:type] }}, parent_id, -1) unless parent_id.nil?
         {% end %}
         true
-      end
-    {% end %}
+      {% end %}
+    end
   end
 end

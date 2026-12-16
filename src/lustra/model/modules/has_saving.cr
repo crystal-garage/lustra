@@ -210,10 +210,6 @@ module Lustra::Model::HasSaving
     true
   end
 
-  private def destroy_row(query)
-    query.execute_and_count > 0
-  end
-
   # Destroy the model from the database WITH callbacks and validations.
   # This is the safe way to delete records as it triggers all `:destroy` callbacks.
   # The destroyed model is not persisted anymore and can be saved again.

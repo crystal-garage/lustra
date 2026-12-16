@@ -296,31 +296,35 @@ module Lustra::Model::Relations::BelongsToMacro
         )
       {% end %}
 
-      # The event manager already invokes callbacks from the parent model.
+      # The inherited validation callback calls the subclass's association save method.
       {% parent = self_type.resolve.superclass %}
       {% unless parent < Lustra::Model && parent.constant(:RELATIONS).has_key?(method_name.id) %}
         {{ self_type }}.before(:validate) do |mdl|
           mdl.as(self)._bt_save_{{ method_name }}
         end
+      {% end %}
 
-        {% if touch %}
-          {% unless touch == true && counter_cache %}
-            {{ self_type }}.after(:create) do |mdl|
-              mdl.as(self)._bt_touch_{{ method_name }}
-            end
-          {% end %}
-          {{ self_type }}.after(:update) do |mdl|
-            mdl.as(self)._bt_touch_{{ method_name }}
-          end
-        {% end %}
+      # Every model generates its effective associations. Skip ancestor callbacks
+      # because a subclass can change or disable counter_cache and touch.
+      {% if counter_cache || touch %}
+        {{ self_type }}.after(:create) do |mdl|
+          next unless mdl.class == self
 
-        {% if counter_cache %}
-          {{ self_type }}.after(:create) do |mdl|
+          {% if counter_cache %}
             mdl.as(self)._bt_increment_parent_counter_cache_{{ method_name }}(
               touch_parent: {{ touch == true }}
             )
-          end
-        {% end %}
+          {% end %}
+          {% if touch && (!counter_cache || touch != true) %}
+            mdl.as(self)._bt_touch_{{ method_name }}
+          {% end %}
+        end
+      {% end %}
+
+      {% if touch %}
+        {{ self_type }}.after(:update) do |mdl|
+          mdl.as(self)._bt_touch_{{ method_name }} if mdl.class == self
+        end
       {% end %}
     end
 

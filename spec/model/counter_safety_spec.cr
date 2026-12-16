@@ -69,6 +69,23 @@ module CounterSafetySpec
     belongs_to other : Parent, foreign_key_type: String, counter_cache: :children_count
   end
 
+  class WithoutCounter < TypedChild
+    belongs_to parent : Parent, foreign_key_type: String
+  end
+
+  abstract class UncountedChild
+    include Lustra::Model
+
+    self.table = "counter_safety_children"
+    column id : Int32, primary: true, presence: false
+    polymorphic through: "type"
+    belongs_to parent : Parent, foreign_key_type: String
+  end
+
+  class WithCounter < UncountedChild
+    belongs_to parent : Parent, foreign_key_type: String, counter_cache: :children_count
+  end
+
   class SecondaryParent
     include Lustra::Model
 
@@ -105,6 +122,42 @@ module CounterSafetySpec
   end
 
   describe "counter helpers" do
+    it "maintains a counter enabled by a subclass on an inherited association" do
+      temporary do
+        create_tables
+        first = Parent.create!(id: "first")
+        second = Parent.create!(id: "second")
+        child = WithCounter.create!(parent: first)
+        first.reload.children_count.should eq(1)
+
+        child.parent = second
+        child.save!
+        first.reload.children_count.should eq(0)
+        second.reload.children_count.should eq(1)
+
+        child.destroy.should be_true
+        second.reload.children_count.should eq(0)
+      end
+    end
+
+    it "leaves counters unchanged when a subclass disables an inherited counter" do
+      temporary do
+        create_tables
+        first = Parent.create!(id: "first", children_count: 2)
+        second = Parent.create!(id: "second", children_count: 3)
+        child = WithoutCounter.create!(parent: first)
+        first.reload.children_count.should eq(2)
+
+        child.parent = second
+        child.save!
+        first.reload.children_count.should eq(2)
+        second.reload.children_count.should eq(3)
+
+        child.destroy.should be_true
+        second.reload.children_count.should eq(3)
+      end
+    end
+
     it "keeps sibling associations separate and loads concrete base records" do
       temporary do
         create_tables
