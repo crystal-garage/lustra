@@ -4,15 +4,13 @@ module Lustra::Model::ClassMethods
   macro included # When included into Model
     macro included # When included into final Model
       # :nodoc:
-      # Registry for counter caches pointing to this model
-      COUNTER_CACHES = {} of String => NamedTuple(counter_column: String?, foreign_key: String)
+      # A child model can reference this parent through multiple foreign keys.
+      COUNTER_CACHES = {} of String => Set(Tuple(String, String?))
 
       # Register a counter cache for this model using model class
       def self.register_counter_cache(association_model : Class, counter_column : String?, foreign_key : String)
-        COUNTER_CACHES[association_model.name] = {
-          counter_column: counter_column,
-          foreign_key: foreign_key,
-        }
+        counters = COUNTER_CACHES[association_model.name] ||= Set(Tuple(String, String?)).new
+        counters << {foreign_key, counter_column}
       end
 
       # :nodoc:
@@ -508,17 +506,17 @@ module Lustra::Model::ClassMethods
         end
 
         counter_models.each do |counter_model|
-          counter_info = COUNTER_CACHES[counter_model.name]
-          counter_column = counter_info[:counter_column] || "#{counter_model.table}_count"
-          actual_count = Lustra::SQL
-            .select("COUNT(*)")
-            .from(counter_model.full_table_name)
-            .where { var(counter_info[:foreign_key]) == id }
-            .use_connection(@@connection)
-            .scalar(Int64)
-
-          # Update counter column directly (bypassing callbacks)
-          update_counters(id, {counter_column => actual_count})
+          counts = Hash(String, Int64).new(0_i64)
+          COUNTER_CACHES[counter_model.name].each do |foreign_key, counter_column|
+            column = counter_column || "#{counter_model.table}_count"
+            counts[column] += Lustra::SQL
+              .select("COUNT(*)")
+              .from(counter_model.full_table_name)
+              .where { var(foreign_key) == id }
+              .use_connection(@@connection)
+              .scalar(Int64)
+          end
+          update_counters(id, counts)
         end
       end
 
