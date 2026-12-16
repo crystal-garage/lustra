@@ -502,26 +502,30 @@ module Lustra::Model::ClassMethods
       # User.reset_counters(user.id, Post, Comment)
       # ```
       def self.reset_counters(id, *counter_models)
+        # Models can share a table and inherit the same counter association.
+        sources = Set(Tuple(String, String, String)).new
         counter_models.each do |counter_model|
-          unless COUNTER_CACHES.has_key?(counter_model.name)
+          unless counters = COUNTER_CACHES[counter_model.name]?
             raise "Counter cache for #{counter_model.name} not found for #{self.name}"
           end
           __check_counter_connection!(counter_model)
+
+          counters.each do |foreign_key, counter_column|
+            column = counter_column || "#{counter_model.table}_count"
+            sources << {counter_model.full_table_name, foreign_key, column}
+          end
         end
 
-        counter_models.each do |counter_model|
-          counts = Hash(String, Int64).new(0_i64)
-          COUNTER_CACHES[counter_model.name].each do |foreign_key, counter_column|
-            column = counter_column || "#{counter_model.table}_count"
-            counts[column] += Lustra::SQL
-              .select("COUNT(*)")
-              .from(counter_model.full_table_name)
-              .where { var(foreign_key) == id }
-              .use_connection(@@connection)
-              .scalar(Int64)
-          end
-          update_counters(id, counts)
+        counts = Hash(String, Int64).new(0_i64)
+        sources.each do |table, foreign_key, column|
+          counts[column] += Lustra::SQL
+            .select("COUNT(*)")
+            .from(table)
+            .where { var(foreign_key) == id }
+            .use_connection(@@connection)
+            .scalar(Int64)
         end
+        update_counters(id, counts) unless counts.empty?
       end
 
       private def self.update_counters(id, counters)

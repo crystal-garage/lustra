@@ -36,6 +36,15 @@ module CounterSafetySpec
       counter_cache: :children_count
   end
 
+  class ArchivedChild
+    include Lustra::Model
+
+    self.schema = "counter_archive"
+    self.table = "counter_safety_children"
+    column id : Int32, primary: true, presence: false
+    belongs_to parent : Parent, foreign_key_type: String, counter_cache: :children_count
+  end
+
   class OptionalChild
     include Lustra::Model
 
@@ -198,6 +207,49 @@ module CounterSafetySpec
         second.backups_count.should eq(0)
         child.destroy
         second.reload.children_count.should eq(0)
+      end
+    end
+
+    it "combines counts from different schemas in either argument order with one parent update" do
+      temporary do
+        create_tables
+        Lustra::SQL.execute <<-SQL
+          CREATE SCHEMA counter_archive;
+          CREATE TABLE counter_archive.counter_safety_children (LIKE counter_safety_children INCLUDING DEFAULTS);
+          SQL
+        parent = Parent.create!(id: "parent")
+        2.times { Child.create!(owner: parent) }
+        ArchivedChild.create!(parent: parent)
+        parent.update!(children_count: 99)
+
+        queries = capture_queries { Parent.reset_counters(parent.id, Child, ArchivedChild) }
+        parent.reload.children_count.should eq(3)
+        queries.count(&.starts_with?(%(UPDATE "counter_safety_parents"))).should eq(1)
+
+        parent.reset_counters(ArchivedChild, Child, Child)
+        parent.children_count.should eq(3)
+      end
+    end
+
+    it "validates every requested model before querying or updating counters" do
+      queries = capture_queries do
+        expect_raises(Exception, "Counter cache for #{WithoutCounter.name} not found") do
+          Parent.reset_counters("parent", Child, WithoutCounter)
+        end
+      end
+      queries.should be_empty
+    end
+
+    it "counts an inherited foreign key once and keeps distinct keys on the same table" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        TypedChild.create!(parent: parent)
+        SharedCounter.create!(parent: parent, other: parent)
+        parent.update!(children_count: 99)
+
+        parent.reset_counters(SharedCounter, TypedChild)
+        parent.children_count.should eq(3)
       end
     end
 
