@@ -82,6 +82,10 @@ module CounterSafetySpec
     belongs_to parent : Parent, foreign_key_type: String
   end
 
+  class RedirectedCounter < TypedChild
+    belongs_to parent : Parent, foreign_key_type: String, counter_cache: :backups_count
+  end
+
   abstract class UncountedChild
     include Lustra::Model
 
@@ -238,6 +242,49 @@ module CounterSafetySpec
         end
       end
       queries.should be_empty
+    end
+
+    it "excludes subclasses that disabled a counter when resetting the base model" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        TypedChild.create!(parent: parent)
+        WithoutCounter.create!(parent: parent)
+        parent.reload.children_count.should eq(1)
+
+        parent.reset_counters(TypedChild)
+        parent.children_count.should eq(1)
+      end
+    end
+
+    it "counts inherited and redirected counters by type without counting overlapping models twice" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        TypedChild.create!(parent: parent)
+        Grandchild.create!(parent: parent, backup: nil)
+        RedirectedCounter.create!(parent: parent)
+        parent.update!(children_count: 99, backups_count: 99)
+
+        parent.reset_counters(TypedChild, Grandchild, RedirectedCounter)
+        parent.children_count.should eq(2)
+        parent.backups_count.should eq(1)
+      end
+    end
+
+    it "combines contributing types from separate hierarchies sharing a table" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        TypedChild.create!(parent: parent)
+        WithCounter.create!(parent: parent)
+        WithoutCounter.create!(parent: parent)
+
+        parent.reset_counters(TypedChild, WithCounter)
+        parent.children_count.should eq(2)
+        parent.reset_counters(WithCounter, TypedChild)
+        parent.children_count.should eq(2)
+      end
     end
 
     it "counts an inherited foreign key once and keeps distinct keys on the same table" do

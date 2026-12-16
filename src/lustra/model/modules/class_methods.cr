@@ -503,7 +503,7 @@ module Lustra::Model::ClassMethods
       # ```
       def self.reset_counters(id, *counter_models)
         # Models can share a table and inherit the same counter association.
-        sources = Set(Tuple(String, String, String)).new
+        sources = {} of Tuple(String, String, String) => Hash(String, Set(String))?
         counter_models.each do |counter_model|
           unless counters = COUNTER_CACHES[counter_model.name]?
             raise "Counter cache for #{counter_model.name} not found for #{self.name}"
@@ -512,18 +512,42 @@ module Lustra::Model::ClassMethods
 
           counters.each do |foreign_key, counter_column|
             column = counter_column || "#{counter_model.table}_count"
-            sources << {counter_model.full_table_name, foreign_key, column}
+            source = {counter_model.full_table_name, foreign_key, column}
+            unless counter_model.responds_to?(:__counter_types__)
+              # An untyped model already counts every row in this source.
+              sources[source] = nil
+              next
+            end
+
+            filters = sources.fetch(source) { {} of String => Set(String) }
+            next unless filters
+
+            discriminator, types = counter_model.__counter_types__ do |name|
+              COUNTER_CACHES[name]?.try(&.any? do |key, target|
+                key == foreign_key && (target || "#{counter_model.table}_count") == column
+              end)
+            end
+            (filters[discriminator] ||= Set(String).new).concat(types)
+            sources[source] = filters
           end
         end
 
         counts = Hash(String, Int64).new(0_i64)
-        sources.each do |table, foreign_key, column|
-          counts[column] += Lustra::SQL
-            .select("COUNT(*)")
-            .from(table)
-            .where { var(foreign_key) == id }
-            .use_connection(@@connection)
-            .scalar(Int64)
+        sources.each do |(table, foreign_key, column), filters|
+          query =
+            Lustra::SQL
+              .select("COUNT(*)")
+              .from(table)
+              .where { var(foreign_key) == id }
+              .use_connection(@@connection)
+
+          if filters
+            query.where do
+              filters.map { |key, types| var(key).in?(types.to_a) }.reduce { |left, right| left | right }
+            end
+          end
+
+          counts[column] += query.scalar(Int64)
         end
         update_counters(id, counts) unless counts.empty?
       end

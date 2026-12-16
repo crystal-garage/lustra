@@ -39,6 +39,21 @@ module Lustra::Model::HasFactory
       model.{{ through.id }} = model.class.name
     end
 
+    macro finished
+      # :nodoc:
+      def self.__counter_types__(&)
+        types = [] of String
+        \{% for model in [@type] + @type.all_subclasses %}
+          \{% unless model.abstract? %}
+            if \{{model}}.connection == connection && \{{model}}.full_table_name == full_table_name && yield \{{model}}.name
+              types << \{{model}}.name
+            end
+          \{% end %}
+        \{% end %}
+        { {{ through.id.stringify }}, types }
+      end
+    end
+
     def self.polymorphic?
       true
     end
