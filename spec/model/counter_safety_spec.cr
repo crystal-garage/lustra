@@ -19,6 +19,7 @@ module CounterSafetySpec
 
     column id : String, primary: true
     column children_count : Int32, presence: false
+    column backups_count : Int32, presence: false
     column label : String?
   end
 
@@ -48,6 +49,26 @@ module CounterSafetySpec
       counter_cache: :children_count
   end
 
+  class TypedChild
+    include Lustra::Model
+
+    self.table = "counter_safety_children"
+    column id : Int32, primary: true, presence: false
+    polymorphic through: "type"
+    belongs_to parent : Parent, foreign_key_type: String, counter_cache: :children_count
+  end
+
+  class WithBackup < TypedChild
+    belongs_to backup : Parent?, foreign_key_type: String, counter_cache: :backups_count
+  end
+
+  class Grandchild < WithBackup
+  end
+
+  class SharedCounter < TypedChild
+    belongs_to other : Parent, foreign_key_type: String, counter_cache: :children_count
+  end
+
   class SecondaryParent
     include Lustra::Model
 
@@ -63,13 +84,17 @@ module CounterSafetySpec
       CREATE TABLE counter_safety_parents (
         id text PRIMARY KEY,
         children_count integer NOT NULL DEFAULT 0,
+        backups_count integer NOT NULL DEFAULT 0,
         label text
       )
       SQL
     Lustra::SQL.execute(<<-SQL)
       CREATE TABLE counter_safety_children (
         id serial PRIMARY KEY,
-        parent_id text NOT NULL
+        parent_id text NOT NULL,
+        backup_id text,
+        other_id text,
+        type text
       )
       SQL
   end
@@ -80,6 +105,77 @@ module CounterSafetySpec
   end
 
   describe "counter helpers" do
+    it "keeps sibling associations separate and loads concrete base records" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        base = TypedChild.create!(parent: parent)
+        WithBackup.create!(parent: parent, backup: parent)
+
+        TypedChild.query.dup.map(&.id).should eq([base.id])
+        TypedChild.new.responds_to?(:backup).should be_false
+        SharedCounter.new.responds_to?(:backup).should be_false
+        WithBackup.new.responds_to?(:other).should be_false
+      end
+    end
+
+    it "updates each inherited counter once across three levels and clears cached parents" do
+      temporary do
+        create_tables
+        first = Parent.create!(id: "first")
+        second = Parent.create!(id: "second")
+        Grandchild.create!(parent: first, backup: second)
+        first.reload.children_count.should eq(1)
+        second.reload.backups_count.should eq(1)
+
+        child = Grandchild.query.with_parent.with_backup.first!
+        child.parent.id.should eq(first.id)
+        child.backup!.id.should eq(second.id)
+        child.parent = second
+        child.backup = nil
+        child.reload
+        child.parent.id.should eq(first.id)
+        child.backup!.id.should eq(second.id)
+
+        child.parent = second
+        child.backup = nil
+        child.save!
+        first.reload.children_count.should eq(0)
+        second.reload.children_count.should eq(1)
+        second.backups_count.should eq(0)
+        child.destroy
+        second.reload.children_count.should eq(0)
+      end
+    end
+
+    it "resets both counters for one child model even when one association has no rows" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "quoted'id")
+        2.times { WithBackup.create!(parent: parent, backup: nil) }
+        parent.update!(children_count: 99, backups_count: 99)
+
+        parent.reset_counters(WithBackup)
+        parent.children_count.should eq(2)
+        parent.backups_count.should eq(0)
+      end
+    end
+
+    it "counts both references to the same parent when resetting a shared counter" do
+      temporary do
+        create_tables
+        parent = Parent.create!(id: "parent")
+        child = SharedCounter.create!(parent: parent, other: parent)
+        parent.reload.children_count.should eq(2)
+        parent.update!(children_count: 99)
+
+        Parent.reset_counters(parent.id, SharedCounter)
+        parent.reload.children_count.should eq(2)
+        child.destroy
+        parent.reload.children_count.should eq(0)
+      end
+    end
+
     it "moves the stored parent's count even when a stale copy changes the foreign key" do
       temporary do
         create_tables
