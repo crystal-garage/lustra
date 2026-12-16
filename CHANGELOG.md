@@ -67,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Copies of joined model queries now preserve the model's default column selection. Joined columns with the same name no longer overwrite model values.
 - When a transaction or savepoint rolls back, saved models recover their previous persistence state, pending changes and built associations. You can retry the save after a deferred constraint fails at commit.
 - Failed model saves and `destroy` calls that affect no rows now roll back related writes and discard their commit callbacks on the same connection. Earlier work in the caller's transaction is preserved.
+- Rolling back `delete` or `destroy` now restores the model's persisted state and pending changes.
 - Adding two `Lustra::Interval` values now compiles and sums each interval component separately.
 - `Collection#<<` and `Collection#unlink` now raise `Lustra::SQL::OperationNotPermittedError` when the collection does not support the operation.
 - `has_many` now rejects `own_key:` without `through:` and `primary_key:` with `through:` at compile time.

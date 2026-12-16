@@ -201,8 +201,12 @@ module Lustra::Model::HasSaving
         .where { var(self.class.__pkey__) == __pkey__ }
         .use_connection(@@connection)
 
-    deleted = with_counters ? destroy_row(query) : query.execute_and_count > 0
-    return false unless deleted
+    Lustra::SQL::ConnectionPool.with_connection(@@connection) do |cnx|
+      deleted = with_counters ? destroy_row(query) : query.execute_and_count > 0
+      return false unless deleted
+
+      register_save_rollback(cnx) if cnx._in_transaction?
+    end
 
     @persisted = false
     clear_change_flags

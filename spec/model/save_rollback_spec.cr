@@ -17,6 +17,32 @@ module SaveRollbackSpec
     Lustra::Model::EventManager::EVENT_CALLBACKS[{Employee.name, :after, event}]?.try(&.delete(callback))
   end
 
+  describe "model state after a deletion rolls back" do
+    {% for operation in [:delete, :destroy] %}
+      it {{ "restores pending edits after rolling back #{operation.id}" }} do
+        Lustra::SQL.execute("CREATE TABLE employees (id serial PRIMARY KEY, name text NOT NULL)")
+        employee = Employee.create!(name: "John")
+        employee.name = "Jane"
+
+        Lustra::SQL.transaction do
+          employee.{{ operation.id }}.should be_true
+          employee.persisted?.should be_false
+          Lustra::SQL.rollback
+        end
+
+        Employee.find!(employee.id).name.should eq("John")
+        employee.persisted?.should be_true
+        employee.name.should eq("Jane")
+        employee.name_column.changed?.should be_true
+        employee.name_column.old_value.should eq("John")
+        employee.save!
+        Employee.find!(employee.id).name.should eq("Jane")
+      ensure
+        Lustra::SQL.execute("DROP TABLE employees")
+      end
+    {% end %}
+  end
+
   describe "model state after a save callback rolls back" do
     # Avoid `temporary`: save must own the transaction that gets rolled back.
     it "keeps a new record unpersisted when its insert is rolled back" do

@@ -230,13 +230,17 @@ module MultipleConnectionsSpec
 
         begin
           post_stat = CallbackPostStat.create!(post_id: 1)
+          post_stat.post_id = 2
           post_stat.fail_after = :destroy
 
           expect_raises(CallbackFailure, "Failed after destroy") do
             post_stat.destroy
           end
 
-          CallbackPostStat.query.where(id: post_stat.id).count.should eq(1)
+          CallbackPostStat.query.find!(post_stat.id).post_id.should eq(1)
+          post_stat.persisted?.should be_true
+          post_stat.post_id.should eq(2)
+          post_stat.post_id_column.changed?.should be_true
         ensure
           clear_post_stats
         end
