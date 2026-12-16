@@ -432,7 +432,11 @@ module Lustra::Model::HasColumns
 
       connection._save_rollbacks << ->{
         @persisted = was_persisted
-        @built_associations = saved_associations if saved_associations
+        if saved_associations
+          @built_associations = saved_associations
+        else
+          clear_built_associations
+        end
         {% for name, settings in COLUMNS %}
           @{{ settings[:crystal_variable_name] }}_column = saved_{{ settings[:crystal_variable_name] }}_column
         {% end %}
