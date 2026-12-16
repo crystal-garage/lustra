@@ -42,6 +42,12 @@ module EventSpec
     after(:create) { |model| model.as(CallbackTestModel).callback_triggered = true }
     after(:save) { |_| ACCUMULATOR << "save_callback" }
     after(:update) { |_| ACCUMULATOR << "update_callback" }
+
+    before(:destroy) do
+      Lustra::SQL.execute("INSERT INTO callback_test_models (name) VALUES ('audit')")
+      Lustra::SQL.after_commit { ACCUMULATOR << "destroy committed" }
+    end
+
     after(:destroy) { |_| ACCUMULATOR << "destroy_callback" }
   end
 
@@ -85,8 +91,21 @@ module EventSpec
         with_deleted_row(&.delete.should(be_false))
       end
 
-      it "returns false from destroy without running after-destroy callbacks" do
-        with_deleted_row(&.destroy.should(be_false))
+      it "rolls back before-destroy writes and skips after-destroy callbacks" do
+        with_deleted_row do |model|
+          model.destroy.should be_false
+          CallbackTestModel.query.count.should eq(0)
+        end
+      end
+
+      it "preserves earlier writes in the caller's transaction when destroy fails" do
+        with_deleted_row do |model|
+          Lustra::SQL.transaction do
+            Lustra::SQL.execute("INSERT INTO callback_test_models (name) VALUES ('earlier')")
+            model.destroy.should be_false
+          end
+          CallbackTestModel.query.map(&.name).should eq(["earlier"])
+        end
       end
     end
 
@@ -137,8 +156,9 @@ module EventSpec
           model = CallbackTestModel.create!(name: "test")
           ACCUMULATOR.clear
 
-          model.destroy
+          model.destroy.should be_true
 
+          CallbackTestModel.query.map(&.name).should eq(["audit"])
           ACCUMULATOR.should contain("destroy_callback")
         end
       end

@@ -224,11 +224,12 @@ module Lustra::Model::HasSaving
     return false unless persisted?
 
     self.class.__validate_counter_caches!
-    with_triggers(:destroy) do
-      return false unless delete_record(with_counters: true)
+    with_write_transaction do
+      trigger_before_events(:destroy)
+      Lustra::SQL.rollback unless delete_record(with_counters: true)
+      trigger_after_events(:destroy)
+      true
     end
-
-    true
   end
 
   # Increment a numeric column by a specific amount (default 1) without running validations or callbacks.
@@ -394,7 +395,7 @@ module Lustra::Model::HasSaving
     return false if self.class.read_only?
 
     self.class.__validate_counter_caches!
-    with_save_transaction do |cnx|
+    with_write_transaction do |cnx|
       register_save_rollback(cnx)
       trigger_before_events(:save)
       Lustra::SQL.rollback unless valid?
@@ -422,14 +423,14 @@ module Lustra::Model::HasSaving
     end
   end
 
-  # A failed save must preserve earlier writes in the caller's transaction.
-  private def with_save_transaction(&)
+  # A failed save or destroy must preserve earlier writes in the caller's transaction.
+  private def with_write_transaction(&)
     connection = self.class.connection
     Lustra::SQL::ConnectionPool.with_connection(connection) do |cnx|
       if cnx._in_transaction?
-        saved = false
-        Lustra::SQL.with_savepoint(connection_name: connection) { saved = yield cnx }
-        saved
+        success = false
+        Lustra::SQL.with_savepoint(connection_name: connection) { success = yield cnx }
+        success
       else
         Lustra::SQL.transaction(connection) { yield cnx } || false
       end
