@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Model callbacks now run at every inheritance level. Subclasses register their own association callbacks without repeating inherited callbacks.
 - Associations declared on a subclass no longer appear on its parent or siblings. Subclasses still inherit parent associations and can override them by name.
 - Subclasses with inherited `belongs_to` associations now compile when reloading records or clearing cached parents.
 - Concrete polymorphic models now support subclasses in collection queries and association callbacks. The factory also loads concrete base records with the correct constructor.

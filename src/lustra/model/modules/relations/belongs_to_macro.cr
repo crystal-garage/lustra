@@ -288,32 +288,39 @@ module Lustra::Model::Relations::BelongsToMacro
     {% end %}
 
     __on_init__ do
-      {{ self_type }}.before(:validate) do |mdl|
-        mdl.as(self)._bt_save_{{ method_name }}
-      end
-
-      {% if touch %}
-        {% unless touch == true && counter_cache %}
-          {{ self_type }}.after(:create) do |mdl|
-            mdl.as(self)._bt_touch_{{ method_name }}
-          end
-        {% end %}
-        {{ self_type }}.after(:update) do |mdl|
-          mdl.as(self)._bt_touch_{{ method_name }}
-        end
-      {% end %}
-
       {% if counter_cache %}
         {{ relation_type }}.register_counter_cache(
           {{ self_type }},
           {{ counter_cache == true ? nil : counter_cache.id.stringify }},
           {{ foreign_key.id.stringify }}
         )
-        {{ self_type }}.after(:create) do |mdl|
-          mdl.as(self)._bt_increment_parent_counter_cache_{{ method_name }}(
-            touch_parent: {{ touch == true }}
-          )
+      {% end %}
+
+      # The event manager already invokes callbacks from the parent model.
+      {% parent = self_type.resolve.superclass %}
+      {% unless parent < Lustra::Model && parent.constant(:RELATIONS).has_key?(method_name.id) %}
+        {{ self_type }}.before(:validate) do |mdl|
+          mdl.as(self)._bt_save_{{ method_name }}
         end
+
+        {% if touch %}
+          {% unless touch == true && counter_cache %}
+            {{ self_type }}.after(:create) do |mdl|
+              mdl.as(self)._bt_touch_{{ method_name }}
+            end
+          {% end %}
+          {{ self_type }}.after(:update) do |mdl|
+            mdl.as(self)._bt_touch_{{ method_name }}
+          end
+        {% end %}
+
+        {% if counter_cache %}
+          {{ self_type }}.after(:create) do |mdl|
+            mdl.as(self)._bt_increment_parent_counter_cache_{{ method_name }}(
+              touch_parent: {{ touch == true }}
+            )
+          end
+        {% end %}
       {% end %}
     end
 

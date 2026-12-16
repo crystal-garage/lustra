@@ -9,11 +9,7 @@ module Lustra::Model::HasFactory
 
       # Add linking between classes for the EventManager triggers
       macro inherited
-        \\{% for ancestor in @type.ancestors %}
-          \\{% if ancestor < Lustra::Model %}
-            Lustra::Model::EventManager.add_inheritance(\\{{ancestor}}, \\{{@type}})
-          \\{% end %}
-        \\{% end %}
+        Lustra::Model::EventManager.add_inheritance(\\{{@type.superclass}}, \\{{@type}})
       end
     end
   end

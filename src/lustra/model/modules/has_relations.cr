@@ -205,6 +205,12 @@ module Lustra::Model::HasRelations
       {% end %}
     {% end %}
 
+    # Each model needs a local write method for the counter callbacks to wrap
+    # with previous_def, including subclasses that inherit associations.
+    private def update_with_counter_cache(columns)
+      update_row(columns)
+    end
+
     {% counter_keys = {} of Nil => Nil %}
     {% for name, settings in RELATIONS %}
       {% if settings[:relation_type] == :belongs_to %}
