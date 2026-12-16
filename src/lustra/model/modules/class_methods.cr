@@ -418,8 +418,10 @@ module Lustra::Model::ClassMethods
           values
         end
 
-        query = Lustra::SQL.insert_into(self.full_table_name, insert_rows)
-          .on_conflict(__upsert_conflict_target(conflict_columns))
+        query =
+          Lustra::SQL
+            .insert_into(self.full_table_name, insert_rows)
+            .on_conflict(__upsert_conflict_target(conflict_columns))
 
         case on_duplicate
         when :skip
@@ -471,7 +473,8 @@ module Lustra::Model::ClassMethods
       end
 
       private def self.__insert_all_query(rows : Array(NamedTuple), unique_by)
-        Lustra::SQL.insert_into(self.full_table_name)
+        Lustra::SQL
+          .insert_into(self.full_table_name)
           .values(rows)
           .on_conflict(__insert_all_conflict_target(unique_by))
           .do_nothing
@@ -556,7 +559,9 @@ module Lustra::Model::ClassMethods
         # Direct SQL update, no callbacks
         updates = {} of String => Lustra::SQL::WriteValue
         counters.each { |column, value| updates[column.to_s] = value }
-        Lustra::SQL.update(full_table_name)
+
+        Lustra::SQL
+          .update(full_table_name)
           .set(updates)
           .where { raw(__pkey__) == id }
           .execute(@@connection)
