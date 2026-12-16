@@ -26,16 +26,12 @@ module Lustra::Model::ClassMethods
 
       macro inherited #Polymorphism
         macro finished
-          __generate_relations__
-          __generate_columns__
-          __register_factory__
+          __generate_model__
         end
       end
 
       macro finished
-        __generate_relations__
-        __generate_columns__
-        __register_factory__
+        __generate_model__
       end
 
       # Return the table name configured for this model.
@@ -92,17 +88,25 @@ module Lustra::Model::ClassMethods
 
       class_property __pkey__ : String = "id"
 
-      # :doc:
-      # {{ @type }}::Collection
-      #
-      # This is the object managing a `SELECT` request.
-      # A new collection is created by calling `{{ @type }}.query`.
-      #
-      # Collections are mutable, and refining the SQL mutates the collection.
-      # You may want to copy the collection by calling `dup`
-      #
-      # See `Lustra::Model::CollectionBase`
-      class Collection < Lustra::Model::CollectionBase(\{{@type}}); end
+      # :nodoc:
+      # Resolve the collection element type after all subclasses are known.
+      macro __generate_model__
+        # :doc:
+        # {{ @type }}::Collection
+        #
+        # This is the object managing a `SELECT` request.
+        # A new collection is created by calling `{{ @type }}.query`.
+        #
+        # Collections are mutable, and refining the SQL mutates the collection.
+        # You may want to copy the collection by calling `dup`
+        #
+        # See `Lustra::Model::CollectionBase`
+        class Collection < Lustra::Model::CollectionBase(\\{{@type}}); end
+
+        __generate_relations__
+        __generate_columns__
+        __register_factory__
+      end
 
       # Return a new query `SELECT * FROM [my_model_table]`. It can be refined after that.
       # Automatically applies default_scope if defined.

@@ -46,8 +46,6 @@ module Lustra::Model::HasFactory
     # Subclasses are refined using a default scope
     # to filter by type.
     macro inherited
-      class Collection < Lustra::Model::CollectionBase(\{{@type}}); end
-
       def self.query
         Collection.new.from(table).where { {{ through.id }} == self.name }
       end

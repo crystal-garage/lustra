@@ -35,11 +35,13 @@ module Lustra::Model::HasScope
         query.\{{name.id}}(\{{parameters}})
       end
 
-      class Collection < Lustra::Model::CollectionBase(\{{@type}});
-        def \{{name.id}}(\{{parameters}})
-          \{{yield}}
+      macro finished
+        class Collection
+          def \{{name.id}}(\{{parameters}})
+            \{{yield}}
 
-          return self
+            return self
+          end
         end
       end
     end
@@ -72,22 +74,24 @@ module Lustra::Model::HasScope
     # Post.query.unscoped.count # Works with any query method
     # ```
     macro default_scope(&block)
-      class Collection < Lustra::Model::CollectionBase(\{{@type}});
-        def __apply_default_scope__
-          \{{yield}}
-          return self
-        end
+      macro finished
+        class Collection
+          def __apply_default_scope__
+            \{{yield}}
+            return self
+          end
 
-        # Remove default scope from this query chain.
-        # Returns a new collection without the default scope applied.
-        #
-        # ```
-        # Post.query.unscoped              # No default scope
-        # Post.query.unscoped.count        # Count all records
-        # Post.query.where(...).unscoped   # Start fresh without scope
-        # ```
-        def unscoped
-          \{{@type}}.__unscoped_query__
+          # Remove default scope from this query chain.
+          # Returns a new collection without the default scope applied.
+          #
+          # ```
+          # Post.query.unscoped              # No default scope
+          # Post.query.unscoped.count        # Count all records
+          # Post.query.where(...).unscoped   # Start fresh without scope
+          # ```
+          def unscoped
+            \{{@type}}.__unscoped_query__
+          end
         end
       end
     end

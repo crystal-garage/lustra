@@ -190,6 +190,8 @@ module Lustra::Model
   #
   # Collections are instantiated using the `Model.query` method.
   class CollectionBase(T)
+    # T can include subclasses. Resolve its declared name in macros because
+    # Crystal cannot read COLUMNS or RELATIONS from a virtual type.
     include Enumerable(T)
     include Lustra::SQL::SelectBuilder
     include OrderedThroughProjection(T)
@@ -961,7 +963,7 @@ module Lustra::Model
     # different database column.
     private def owner_key_column(attribute : String? = nil) : String
       key = attribute || T.__pkey__
-      {% for name, column in T::COLUMNS %}
+      {% for name, column in parse_type(T.name.stringify).resolve.constant(:COLUMNS) %}
         {% if column[:crystal_variable_name].stringify != name %}
           return {{ name }} if key == {{ column[:crystal_variable_name].stringify }}
         {% end %}
@@ -1002,7 +1004,7 @@ module Lustra::Model
 
     private def unknown_association_message(association, advice : String)
       available = {% begin %}
-        {% available_associations = T::RELATIONS.keys.map(&.stringify).sort %}
+        {% available_associations = parse_type(T.name.stringify).resolve.constant(:RELATIONS).keys.map(&.stringify).sort %}
         {% if available_associations.empty? %}
           "none"
         {% else %}
@@ -1017,7 +1019,7 @@ module Lustra::Model
     private def association_primary_key_sql(association : Lustra::SQL::Symbolic)
       {% begin %}
         case association.to_s
-        {% for name, settings in T::RELATIONS %}
+        {% for name, settings in parse_type(T.name.stringify).resolve.constant(:RELATIONS) %}
           when "{{ name }}"
             {% if settings[:relation_type] == :has_many || settings[:relation_type] == :has_many_through %}
               %relation_table = {{ settings[:type] }}.table
@@ -1055,7 +1057,7 @@ module Lustra::Model
     private def association_count_sql(association : Lustra::SQL::Symbolic)
       {% begin %}
         case association.to_s
-        {% for name, settings in T::RELATIONS %}
+        {% for name, settings in parse_type(T.name.stringify).resolve.constant(:RELATIONS) %}
           when "{{ name }}"
             {% if settings[:relation_type] == :has_many %}
               %foreign_key =
@@ -1174,7 +1176,7 @@ module Lustra::Model
     )
       {% begin %}
         case association.to_s
-        {% for name, settings in T::RELATIONS %}
+        {% for name, settings in parse_type(T.name.stringify).resolve.constant(:RELATIONS) %}
           when "{{ name }}"
             {% if settings[:relation_type] == :has_many %}
               # has_many :posts => posts.user_id = users.id
@@ -1301,7 +1303,7 @@ module Lustra::Model
     # the same rows in one statement, including orders by selected aliases.
     protected def scoped_write_predicates(table)
       {% begin %}
-        {% keys = T::COLUMNS.values.select { |column| column[:primary] } %}
+        {% keys = parse_type(T.name.stringify).resolve.constant(:COLUMNS).values.select { |column| column[:primary] } %}
         {% if keys.size == 1 %}
           unless table == T.full_table_name
             raise SQL::QueryBuildingError.new("Scoped bulk writes require the model's own table")

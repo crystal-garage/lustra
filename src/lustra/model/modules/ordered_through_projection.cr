@@ -9,11 +9,12 @@ module Lustra::Model
           next true if projects_order_alias?(order.op)
 
           {% begin %}
-            {% if T.abstract? || !T.has_constant?("COLUMNS") || T::COLUMNS.empty? %}
+            {% model = parse_type(T.name.stringify).resolve %}
+            {% if model.abstract? || !model.has_constant?("COLUMNS") || model.constant(:COLUMNS).empty? %}
               false
             {% else %}
               case order.op
-              {% for _, column in T::COLUMNS %}
+              {% for _, column in model.constant(:COLUMNS) %}
                 {% name = column[:db_column_name] %}
                 when "#{SQL.escape(T.table)}.#{SQL.escape({{ name }})}"
                   projects_order_column?(order.op, {{ name }})
@@ -334,8 +335,9 @@ module Lustra::Model
       end
 
       {% begin %}
-        {% unless T.abstract? || !T.has_constant?("COLUMNS") || T::COLUMNS.empty? %}
-          {% for _, column in T::COLUMNS %}
+        {% model = parse_type(T.name.stringify).resolve %}
+        {% unless model.abstract? || !model.has_constant?("COLUMNS") || model.constant(:COLUMNS).empty? %}
+          {% for _, column in model.constant(:COLUMNS) %}
             {% name = column[:db_column_name] %}
             if order_column_sources(nil, {{ name }}).includes?(field)
               return "#{SQL.escape(T.table)}.#{SQL.escape({{ name }})}"
@@ -374,8 +376,9 @@ module Lustra::Model
           wildcard = target_wildcard?(selected)
           known = wildcard
           {% begin %}
-            {% unless T.abstract? || !T.has_constant?("COLUMNS") || T::COLUMNS.empty? %}
-              {% for _, column in T::COLUMNS %}
+            {% model = parse_type(T.name.stringify).resolve %}
+            {% unless model.abstract? || !model.has_constant?("COLUMNS") || model.constant(:COLUMNS).empty? %}
+              {% for _, column in model.constant(:COLUMNS) %}
                 {% name = column[:db_column_name] %}
                 if wildcard || (selected.value.is_a?(Symbol) && selected.value.to_s == {{ name }}) || order_column_sources(nil, {{ name }}).includes?(selected.value)
                   names << {{ name }}
