@@ -22,6 +22,15 @@ module SelectSpec
         r.to_sql.should eq "SELECT *"
       end
 
+      it "respects a zero limit when fetching the first row" do
+        query = Lustra::SQL.select("1").limit(0)
+        query.fetch_first.should be_nil
+        query.first.should be_nil
+        expect_raises(Lustra::SQL::RecordNotFoundError) { query.fetch_first! }
+        expect_raises(Lustra::SQL::RecordNotFoundError) { query.first! }
+        query.limit.should eq(0)
+      end
+
       it "duplicate itself" do
         cq_2 = complex_query.dup
         cq_2.to_sql.should eq complex_query.to_sql
@@ -134,6 +143,21 @@ module SelectSpec
           calls.should eq(0)
           query.to_a
           calls.should eq(1)
+        end
+      end
+
+      it "rejects write conversions that would discard the select scope" do
+        [
+          Lustra::SQL.select.from(:users).limit(0),
+          Lustra::SQL.select.from(:users).offset(1),
+          Lustra::SQL.select.from(:users).join(:posts) { posts.user_id == users.id },
+          Lustra::SQL.select.from(:users).group_by(:active),
+          Lustra::SQL.select.from(u: :users),
+          Lustra::SQL.select.from(:users, :posts),
+          Lustra::SQL.select.from(u: Lustra::SQL.select.from(:users)),
+        ].each do |query|
+          expect_raises(Lustra::SQL::QueryBuildingError) { query.to_delete }
+          expect_raises(Lustra::SQL::QueryBuildingError) { query.to_update }
         end
       end
 

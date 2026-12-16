@@ -26,6 +26,15 @@ module Lustra::Model::Initializer
       end
 
       __initialize_once__
+
+      macro inherited
+        # Subclass hooks need their own previous_def chain. The event manager
+        # already runs the hooks registered on the parent.
+        def self.__main_init__
+        end
+
+        __initialize_once__
+      end
     end
   end
 end

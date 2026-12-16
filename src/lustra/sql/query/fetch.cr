@@ -93,6 +93,8 @@ module Lustra::SQL::Query::Fetch
   # Alias for `first` because first is redefined in Collection::Base
   # object to return a model instead.
   def fetch_first
+    return if limit == 0
+
     previous_limit = limit
 
     begin

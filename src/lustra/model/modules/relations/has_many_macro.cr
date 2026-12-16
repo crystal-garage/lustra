@@ -50,8 +50,8 @@ module Lustra::Model::Relations::HasManyMacro
       query.where { raw(%type_key) == self.class.name } if %type_key
 
       if cache && cache.active?("{{ method_name }}")
-        arr = cache.hit("{{ method_name }}", self.__pkey_column__.to_sql_value, {{ relation_type }})
-        query.with_cached_result(arr)
+        arr = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }})
+        query.with_cached_result(arr, {cache, "{{ method_name }}"})
       end
 
       query.append_operation = -> (x : {{ relation_type }}) {
@@ -82,10 +82,9 @@ module Lustra::Model::Relations::HasManyMacro
     class Collection
       # Eager load the has many relation {{ method_name }}.
       # Use it to avoid N+1 queries.
-      def with_{{ method_name }}(fetch_columns = false, &block : {{ relation_type }}::Collection ->) : self
+      def with_{{ method_name }}(&block : {{ relation_type }}::Collection ->) : self
         before_eager_load do |query|
           collection = query.as(typeof(self))
-          %primary_key = {{ (primary_key || "#{relation_type}.__pkey__").id }}
 
           %foreign_key =
             {% if foreign_key %}
@@ -105,8 +104,7 @@ module Lustra::Model::Relations::HasManyMacro
 
           %type_value = {{ self_type }}.name
 
-          #SELECT * FROM foreign WHERE foreign_key IN ( SELECT primary_key FROM users )
-          sub_query = collection.key_subquery(%primary_key)
+          sub_query = collection.owner_key_subquery({{ primary_key ? primary_key.stringify : nil }})
 
           qry = {{ relation_type }}.query.where { raw(%foreign_key).in?(sub_query) }
           qry.where { raw(%type_key) == %type_value } if %type_key
@@ -132,8 +130,8 @@ module Lustra::Model::Relations::HasManyMacro
         self
       end
 
-      def with_{{ method_name }}(fetch_columns = false)
-        with_{{ method_name }}(fetch_columns) { }
+      def with_{{ method_name }}
+        with_{{ method_name }} { }
       end
     end
   end

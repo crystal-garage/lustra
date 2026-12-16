@@ -1,5 +1,6 @@
 require "../expression/expression"
 
+require "big"
 require "crypto/bcrypt/password"
 
 require "./errors"
@@ -11,6 +12,9 @@ require "./transaction"
 abstract class DB::Connection
   # Add a getter for the transaction status of this DB::Connection.
   property? _in_transaction : Bool = false
+
+  # :nodoc:
+  getter _save_rollbacks = [] of -> Nil
 end
 
 module Lustra
@@ -58,6 +62,8 @@ module Lustra
     # :nodoc:
     QUERY_KEY_ALIAS = "__lustra_query_key"
     # :nodoc:
+    QUERY_TYPE_ALIAS = "__lustra_query_type"
+    # :nodoc:
     QUERY_SOURCE_ALIAS = "__lustra_query_source"
 
     include Lustra::SQL::Logger
@@ -81,6 +87,7 @@ module Lustra
                 Array(Range(Int32?, Int32?)) | Array(Range(Int64?, Int64?)) | Array(Range(PG::Numeric?, PG::Numeric?)) | Array(Range(Time?, Time?)) |
                 Lustra::Expression::UnsafeSql | Lustra::Expression::Literal?
 
+    alias WriteValue = Any | BigInt | BigFloat
     alias Symbolic = String | Symbol
     alias Selectable = Symbolic | Lustra::SQL::SelectBuilder
 
@@ -145,32 +152,6 @@ module Lustra
       connections.each do |name, url|
         Lustra::SQL::ConnectionPool.init(url, name)
       end
-    end
-
-    def add_connection(name : String, url : String)
-      Lustra::SQL::ConnectionPool.init(url, name)
-    end
-
-    # Create a transaction, but this one is stackable
-    # using savepoints.
-    #
-    # Example:
-    #
-    # ```
-    # Lustra::SQL.with_savepoint do
-    #   # do something
-    #   Lustra::SQL.with_savepoint do
-    #     rollback # < Rollback only the last `with_savepoint` block
-    #   end
-    # end
-    # ```
-    def with_savepoint(connection_name = "default", &)
-      with_savepoint_impl(nil, connection_name) { yield }
-    end
-
-    # Raise a rollback, in case of transaction
-    def rollback
-      raise RollbackError.new
     end
 
     # Execute a SQL statement.

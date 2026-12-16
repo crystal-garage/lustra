@@ -16,6 +16,17 @@ module HavingSpec
   end
 
   describe Lustra::SQL::Query::Having do
+    it "extends a copied OR group without changing the original groups" do
+      original = Lustra::SQL.select("value")
+        .from("(VALUES (1), (2), (2), (3), (3), (3)) AS entries(value)")
+        .group_by(:value).order_by(:value)
+        .having("COUNT(*) = 1").or_having("COUNT(*) = 2")
+      copy = original.dup.or_having("COUNT(*) = 3")
+
+      original.to_a.map(&.["value"]).should eq([1, 2])
+      copy.to_a.map(&.["value"]).should eq([1, 2, 3])
+    end
+
     it "clears all HAVING predicates without removing WHERE, grouping, or ordering" do
       original = Lustra::SQL.select("bucket", "COUNT(*) AS total")
         .from("(VALUES ('a'), ('a'), ('b'), ('c'), ('c'), ('c'), ('skip')) AS entries(bucket)")

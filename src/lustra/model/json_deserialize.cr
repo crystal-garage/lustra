@@ -21,11 +21,17 @@ macro columns_to_instance_vars
   struct Assigner
     include JSON::Serializable
 
-    {% for name, settings in COLUMNS %}
-      @[JSON::Field(presence: true)]
-      getter {{ name.id }} : {{ settings[:type] }} {% unless settings[:type].resolve.nilable? %} | Nil {% end %}
+    {% for db_name, settings in COLUMNS %}
+      {% var_name = settings[:crystal_variable_name] %}
+      {% converter = Lustra::Model::Converter::CONVERTERS[settings[:converter]] %}
+      {% if converter && converter.resolve == Lustra::Model::Converter::BytesConverter %}
+        @[JSON::Field(key: {{ db_name }}, presence: true, converter: Lustra::Model::Converter::BytesConverter)]
+      {% else %}
+        @[JSON::Field(key: {{ db_name }}, presence: true)]
+      {% end %}
+      getter {{ var_name }} : {{ settings[:type] }} {% unless settings[:type].resolve.nilable? %} | Nil {% end %}
       @[JSON::Field(ignore: true)]
-      getter? {{ name.id }}_present : Bool
+      getter? {{ var_name }}_present : Bool
     {% end %}
 
     # Create a new empty model and fill the columns with object's instance variables
@@ -44,13 +50,14 @@ macro columns_to_instance_vars
       # Assign properties to the model inputted with object's instance variables
       # Trusted flag set to true will allow mass assignment without protection
       protected def assign_columns(model, trusted : Bool)
-        {% for name, settings in COLUMNS %}
-          if ({{ settings[:mass_assign] }} || trusted) && self.{{ name.id }}_present?
-            %value = self.{{ name.id }}
+        {% for _, settings in COLUMNS %}
+          {% var_name = settings[:crystal_variable_name] %}
+          if ({{ settings[:mass_assign] }} || trusted) && self.{{ var_name }}_present?
+            %value = self.{{ var_name }}
             {% if settings[:type].resolve.nilable? %}
-              model.{{ name.id }} = %value
+              model.{{ var_name }} = %value
             {% else %}
-              model.{{ name.id }} = %value unless %value.nil?
+              model.{{ var_name }} = %value unless %value.nil?
             {% end %}
           end
         {% end %}

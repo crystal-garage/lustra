@@ -1,5 +1,5 @@
 require "../sql/select_query"
-require "../sql/fragment_scanner"
+require "./modules/ordered_through_projection"
 
 # Model definition is made by adding the `Lustra::Model` mixin in your class.
 # ## Simple Model
@@ -99,6 +99,7 @@ require "../sql/fragment_scanner"
 # By default, Lustra maps these Crystal types through converters:
 #
 # - `String` => `text`
+# - `Bytes` => `bytea`
 # - `Int8`, `Int16`, `Int32`, `Int64`, `Float32`, `Float64`, `BigDecimal` => PostgreSQL numeric types
 # - `Bool` => `boolean`
 # - `Time` => `timestamp without timezone or text`
@@ -189,21 +190,21 @@ module Lustra::Model
   #
   # Collections are instantiated using the `Model.query` method.
   class CollectionBase(T)
+    # T can include subclasses. Resolve its declared name in macros because
+    # Crystal cannot read COLUMNS or RELATIONS from a virtual type.
     include Enumerable(T)
     include Lustra::SQL::SelectBuilder
+    include OrderedThroughProjection(T)
 
     # Used for build from collection.
     @tags : Hash(String, Lustra::SQL::Any)
-
-    @polymorphic : Bool = false
-    @polymorphic_key : String?
-    @polymorphic_scope : Set(String)?
 
     # :nodoc:
     protected getter cache : Lustra::Model::QueryCache
 
     # :nodoc:
     @cached_result : Array(T)?
+    protected property cached_association : Tuple(Lustra::Model::QueryCache, String)?
     @eager_load_triggers = [] of Lustra::SQL::SelectBuilder -> Nil
 
     # :nodoc:
@@ -247,6 +248,7 @@ module Lustra::Model
     def dup
       copy = super
       copy.eager_load_triggers = @eager_load_triggers.dup
+      copy.cached_association = @cached_association
       copy.tags(@tags)
       copy.append_operation = append_operation
       copy.unlink_operation = unlink_operation
@@ -255,9 +257,6 @@ module Lustra::Model
       copy.association_name = association_name
       copy.autosave = autosave?
       copy.implicit_through_distinct = implicit_through_distinct?
-      if @polymorphic && (polymorphic_key = @polymorphic_key) && (polymorphic_scope = @polymorphic_scope)
-        copy.flag_as_polymorphic!(polymorphic_key, polymorphic_scope)
-      end
       copy
     end
 
@@ -274,503 +273,6 @@ module Lustra::Model
         query.to_sql
       else
         super
-      end
-    end
-
-    protected def ordered_through_query : SQL::SelectQuery?
-      if key = through_ordering_key
-        projected_order_columns = @order_bys.all? do |order|
-          next true if projects_order_alias?(order.op)
-
-          {% begin %}
-            {% if T.abstract? || !T.has_constant?("COLUMNS") || T::COLUMNS.empty? %}
-              false
-            {% else %}
-              case order.op
-              {% for _, column in T::COLUMNS %}
-                {% name = column[:db_column_name] %}
-                when "#{SQL.escape(T.table)}.#{SQL.escape({{ name }})}"
-                  projects_order_column?(order.op, {{ name }})
-                {% if name == name.downcase %}
-                  when "#{T.table}." + {{ name }}
-                    unquoted_order_identifier?(T.table.to_s) && unquoted_order_identifier?({{ name }}) && projects_order_column?(order.op, {{ name }})
-                {% end %}
-                when SQL.escape({{ name }})
-                  projects_order_column?(nil, {{ name }})
-                {% if name == name.downcase %}
-                  when {{ name }}
-                    unquoted_order_identifier?({{ name }}) && projects_order_column?(nil, {{ name }})
-                {% end %}
-              {% end %}
-              else
-                false
-              end
-            {% end %}
-          {% end %}
-        end
-
-        if projected_order_columns
-          validate_through_projection!
-
-          # Choose one row per target before applying the requested result order
-          # and pagination. Keep DISTINCT ON restricted to the primary key.
-          source = dup.clear_limit.clear_offset
-          source.implicit_through_distinct = false
-          source.order_by([SQL::Query::OrderBy::Record.new(key, :asc, nil)] + @order_bys)
-
-          return SQL.select.from("(#{source.to_sql}) #{SQL.escape(T.table)}")
-            .order_by(@order_bys.dup).limit(@limit).offset(@offset)
-        end
-
-        if @order_bys.any? { |order| through_pluck_expression(order.op).nil? }
-          return ordered_through_expression_query(key)
-        end
-      end
-
-      nil
-    end
-
-    private def ordered_through_expression_query(key : String) : SQL::SelectQuery
-      validate_through_projection!
-      names = through_pluck_column_names
-      source = dup.clear_limit.clear_offset
-      source.implicit_through_distinct = false
-      source.select(print_wildcard) if @columns.empty?
-      prefix = "#{SQL::ORDER_PREFIX}#{Random::Secure.hex(16)}"
-
-      orders =
-        @order_bys.map_with_index do |order, index|
-          if position = (through_pluck_grouping_reference(order.op) || order.op.strip).to_i?
-            name = position > 0 ? names[position - 1]? : nil
-
-            unless name
-              raise SQL::QueryBuildingError.new("ORDER BY position #{position} is outside the selected columns.")
-            end
-
-            SQL::Query::OrderBy::Record.new(SQL.escape(name), order.dir, order.nulls)
-          elsif (name = output_column_name(order.op)) && names.includes?(name)
-            order
-          else
-            column_alias = "#{prefix}_#{index}"
-            source.select(SQL::Column.new("#{order.op}\n", column_alias))
-            SQL::Query::OrderBy::Record.new(column_alias, order.dir, order.nulls)
-          end
-        end
-
-      source.order_by([SQL::Query::OrderBy::Record.new(key, :asc, nil)] + orders)
-
-      # Evaluate source expressions before deduplication, exposing only the
-      # original projection after sorting by the internal helper columns.
-      SQL
-        .select(names.map { |name| SQL.escape(name) }.join(", "))
-        .from("(#{source.to_sql}) #{SQL.escape(T.table)}")
-        .order_by(orders)
-        .limit(@limit)
-        .offset(@offset)
-    end
-
-    private def through_ordering_key : String?
-      return if @order_bys.empty?
-      return unless implicit_through_distinct? && (key = @distinct_value)
-      return if {key, "#{T.table}.#{T.__pkey__}", T.__pkey__, SQL.escape(T.__pkey__)}.includes?(@order_bys.first.op)
-
-      key
-    end
-
-    # Keep GROUP BY aliases and positions bound to the original selection when
-    # pluck replaces it. Metadata is loaded lazily and shared during one rewrite.
-    private class ThroughPluckGrouping
-      property input_names : Array(String)? = nil
-      property output_names : Array(String)? = nil
-      property selected_expressions : Array(String)? = nil
-      property bindings : Array(String)? = nil
-    end
-
-    private def pluck_sql(fields) : String
-      return super unless key = through_ordering_key
-
-      order_expressions = @order_bys.map do |order|
-        expression = through_pluck_expression(order.op)
-
-        return super if !expression && (through_pluck_grouping_reference(order.op) || order.op.strip).to_i?
-
-        unaliased_pluck_expression(expression || order.op)
-      end
-
-      # Keep field and sort expressions in the original join scope. The outer
-      # query exposes only requested values after deduplication and ordering.
-      # Bind grouping aliases and positions before replacing the selection.
-      source = dup.clear_before_query_triggers.clear_limit.clear_offset.clear_select.clear_group_bys
-      grouping = ThroughPluckGrouping.new
-
-      @group_bys.each do |group|
-        source.group_by(through_pluck_grouping(group.is_a?(Symbol) ? SQL.escape(group) : group, grouping))
-      end
-
-      source.implicit_through_distinct = false
-      prefix = "#{SQL::PLUCK_PREFIX}#{Random::Secure.hex(16)}"
-      source_columns = [] of String
-
-      if bindings = grouping.bindings
-        bindings.each_with_index do |expression, index|
-          source.select(SQL::Column.new("#{expression}\n"))
-          source_columns << "#{prefix}_group_#{index}"
-        end
-      end
-
-      columns = [] of String
-      fields.each_with_index do |field, index|
-        column_alias = "#{prefix}_column_#{index}"
-        expression = through_pluck_expression(field) || field
-        source.select(SQL::Column.new(expression))
-        columns << column_alias
-      end
-
-      orders = @order_bys.map_with_index do |order, index|
-        column_alias = "#{prefix}_order_#{index}"
-        source.select(SQL::Column.new("#{order_expressions[index]}\n", column_alias))
-        SQL::Query::OrderBy::Record.new(column_alias, order.dir, order.nulls)
-      end
-
-      source.order_by([SQL::Query::OrderBy::Record.new(key, :asc, nil)] + orders)
-
-      # Rename grouping and pluck columns by position; only plucked values escape.
-      source_columns.concat(columns)
-
-      SQL
-        .select(columns.join(", "))
-        .from("(#{source.to_sql}) #{SQL.escape(T.table)} (#{source_columns.join(", ")})")
-        .order_by(orders)
-        .limit(@limit)
-        .offset(@offset)
-        .to_sql
-    end
-
-    private def through_pluck_grouping(expression : String, grouping : ThroughPluckGrouping) : String
-      SQL::FragmentScanner.split_expressions(expression).map do |item|
-        reference = through_pluck_grouping_reference(item)
-
-        if position = reference.try(&.to_i?)
-          if position > 0 && reference.try(&.each_char.all?(&.ascii_number?))
-            next through_pluck_grouping_column(position, grouping)
-          end
-        end
-
-        if name = reference.try { |value| output_column_name(value) }
-          inputs = grouping.input_names ||= through_pluck_column_names("*")
-
-          unless inputs.includes?(name)
-            labels = grouping.output_names ||= through_pluck_column_names
-
-            if index = labels.index(name)
-              next through_pluck_grouping_column(index + 1, grouping)
-            end
-          end
-        end
-
-        if bounds = through_pluck_grouping_container(item)
-          opening, closing = bounds
-          next "#{item[0..opening]}#{through_pluck_grouping(item[opening + 1...closing], grouping)}#{item[closing..]}"
-        end
-
-        item
-      end.join("\n, ") + "\n"
-    end
-
-    private def through_pluck_grouping_container(expression : String) : Tuple(Int32, Int32)?
-      reader = SQL::FragmentScanner.skip_trivia(Char::Reader.new(expression))
-      words = [] of String
-
-      while reader.has_next? && reader.current_char != '('
-        start = reader.pos
-        while reader.has_next? && reader.current_char.ascii_letter?
-          reader.next_char
-        end
-        return if reader.pos == start
-        words << expression.byte_slice(start, reader.pos - start).upcase
-        reader = SQL::FragmentScanner.skip_trivia(reader)
-      end
-
-      return unless reader.has_next? && {"", "ROLLUP", "CUBE", "GROUPING SETS"}.includes?(words.join(" "))
-
-      opening = reader.pos
-      reader = SQL::FragmentScanner.skip_fragment(reader)
-      closing = reader.pos - 1
-
-      return if SQL::FragmentScanner.skip_trivia(reader).has_next?
-
-      {opening, closing}
-    end
-
-    private def through_pluck_grouping_reference(expression : String) : String?
-      reader = SQL::FragmentScanner.skip_trivia(Char::Reader.new(expression))
-      start = reader.pos
-
-      if reader.current_char == '"'
-        reader = SQL::FragmentScanner.skip_quote(reader)
-      else
-        while reader.has_next? && SQL::FragmentScanner.identifier_char?(reader.current_char)
-          reader.next_char
-        end
-      end
-
-      ending = reader.pos
-
-      return if start == ending || SQL::FragmentScanner.skip_trivia(reader).has_next?
-
-      expression.byte_slice(start, ending - start)
-    end
-
-    private def through_pluck_grouping_column(position : Int32, grouping : ThroughPluckGrouping) : String
-      columns = grouping.selected_expressions ||= begin
-        selected = [] of String
-        selected.concat(through_pluck_wildcard_columns) if @columns.empty?
-        through_selected_columns.each do |column|
-          expression = column.to_sql
-          if column.var.nil? && (wildcard = through_pluck_wildcard_selection(expression))
-            selected.concat(through_pluck_wildcard_columns(wildcard))
-          else
-            selected << expression
-          end
-        end
-        selected
-      end
-      expression = columns[position - 1]? || raise SQL::QueryBuildingError.new("GROUP BY position #{position} is outside the selected columns.")
-      bindings = grouping.bindings ||= [] of String
-      unless index = bindings.index(expression)
-        index = bindings.size
-        bindings << expression
-      end
-      (index + 1).to_s
-    end
-
-    private def through_pluck_wildcard_selection(expression : String) : String?
-      reader = Char::Reader.new(expression)
-      previous = '\0'
-      while reader.has_next?
-        reader = SQL::FragmentScanner.skip_trivia(reader)
-        break unless reader.has_next?
-        if reader.current_char == '*' && (previous == '.' || previous == '\0')
-          ending = reader.pos + 1
-          reader.next_char
-          return expression.byte_slice(0, ending) unless SQL::FragmentScanner.skip_trivia(reader).has_next?
-        end
-        previous = reader.current_char
-        skipped = SQL::FragmentScanner.skip_fragment(reader)
-        if skipped.pos != reader.pos
-          reader = skipped
-        else
-          reader.next_char
-        end
-      end
-      nil
-    end
-
-    private def through_pluck_wildcard_columns(selection : String = "#{SQL.escape(T.table)}.*") : Array(String)
-      # Ask PostgreSQL for wildcard order; model declarations need not match it.
-      through_pluck_column_names(selection)
-        .map { |name| "#{selection[0...-1]}#{SQL.escape(name)}" }
-    end
-
-    private def through_pluck_column_names(selection : String? = nil) : Array(String)
-      query = dup.clear_before_query_triggers.clear_order_bys.clear_limit.clear_offset.limit(0)
-      if selection
-        query.clear_select.clear_group_bys.clear_havings.clear_windows.clear_distinct.select(selection)
-      end
-      sql = query.to_sql
-      SQL::ConnectionPool.with_connection(connection_name) do |connection|
-        SQL.log_query(sql) { SQL::Query::Pluck::ProjectionStatement.new(connection, sql).column_names }
-      end
-    end
-
-    private def unaliased_pluck_expression(expression : String) : String
-      raw_order_column(expression).try(&.value.to_s) || expression
-    end
-
-    private def through_selected_columns : Array(SQL::Column)
-      @columns.flat_map do |column|
-        value = column.value
-        if column.var.nil? && value.is_a?(String)
-          SQL::FragmentScanner.split_expressions(value).map { |expression| SQL::Column.new(expression) }
-        else
-          [column]
-        end
-      end
-    end
-
-    private def through_pluck_expression(field : String) : String?
-      if name = output_column_name(field)
-        selected = through_selected_columns.find do |column|
-          column_alias = column.var.try(&.to_s) || raw_order_alias(column.value)
-          column_alias && output_column_name(column_alias) == name
-        end
-        return "#{selected.to_sql}\n" if selected
-      end
-
-      {% begin %}
-        {% unless T.abstract? || !T.has_constant?("COLUMNS") || T::COLUMNS.empty? %}
-          {% for _, column in T::COLUMNS %}
-            {% name = column[:db_column_name] %}
-            if order_column_sources(nil, {{ name }}).includes?(field)
-              return "#{SQL.escape(T.table)}.#{SQL.escape({{ name }})}"
-            end
-          {% end %}
-        {% end %}
-      {% end %}
-      nil
-    end
-
-    private def projects_order_alias?(order : String)
-      return false unless name = output_column_name(order)
-
-      through_selected_columns.any? do |selected|
-        column_alias = selected.var.try(&.to_s) || raw_order_alias(selected.value)
-        column_alias && output_column_name(column_alias) == name
-      end
-    end
-
-    private def output_column_name(order : String) : String?
-      if order.starts_with?('"')
-        name = order[1...-1].gsub(%(""), %("))
-        name if SQL.escape(name) == order
-      else
-        name = order.downcase
-        name if unquoted_order_identifier?(name)
-      end
-    end
-
-    private def validate_through_projection!
-      names = [] of String
-      through_selected_columns.each do |selected|
-        if (column_alias = selected.var.try(&.to_s) || raw_order_alias(selected.value)) && (name = output_column_name(column_alias))
-          names << name
-        else
-          wildcard = target_wildcard?(selected)
-          known = wildcard
-          {% begin %}
-            {% unless T.abstract? || !T.has_constant?("COLUMNS") || T::COLUMNS.empty? %}
-              {% for _, column in T::COLUMNS %}
-                {% name = column[:db_column_name] %}
-                if wildcard || (selected.value.is_a?(Symbol) && selected.value.to_s == {{ name }}) || order_column_sources(nil, {{ name }}).includes?(selected.value)
-                  names << {{ name }}
-                  known = true
-                end
-              {% end %}
-            {% end %}
-          {% end %}
-          unless known
-            # Describe the complete projection to preserve native output names.
-            names = through_pluck_column_names
-            break
-          end
-        end
-      end
-
-      seen = Set(String).new
-      if duplicate = names.find { |name| !seen.add?(name) }
-        raise SQL::QueryBuildingError.new("Column '#{duplicate}' is selected more than once; give additional expressions a unique alias.")
-      end
-    end
-
-    private def raw_order_alias(value : SQL::Selectable) : String?
-      raw_order_column(value).try(&.var.try(&.to_s))
-    end
-
-    private def raw_order_column(value : SQL::Selectable) : SQL::Column?
-      return unless value.is_a?(String)
-
-      reader = Char::Reader.new(value)
-      while reader.has_next?
-        skipped = SQL::FragmentScanner.skip_fragment(reader)
-        if skipped.pos != reader.pos
-          reader = skipped
-          next
-        end
-
-        position = reader.pos
-        if SQL::FragmentScanner.identifier_char?(reader.current_char)
-          reader.next_char
-          while reader.has_next? && SQL::FragmentScanner.identifier_char?(reader.current_char)
-            reader.next_char
-          end
-          next unless value.byte_slice(position, reader.pos - position).downcase == "as"
-          if column = read_order_column(reader, position)
-            return column
-          end
-        else
-          reader.next_char
-        end
-      end
-    end
-
-    private def read_order_column(reader : Char::Reader, position : Int32) : SQL::Column?
-      reader = SQL::FragmentScanner.skip_trivia(reader)
-      start = reader.pos
-
-      if reader.current_char == '"'
-        reader = SQL::FragmentScanner.skip_quote(reader)
-      else
-        while reader.has_next? && SQL::FragmentScanner.identifier_char?(reader.current_char)
-          reader.next_char
-        end
-      end
-      column_alias = reader.string.byte_slice(start, reader.pos - start)
-      return unless output_column_name(column_alias)
-      return if SQL::FragmentScanner.skip_trivia(reader).has_next?
-
-      SQL::Column.new(reader.string.byte_slice(0, position).rstrip, column_alias)
-    end
-
-    private def projects_order_column?(expression : String?, name : String)
-      sources = order_column_sources(expression, name)
-
-      through_selected_columns.any? do |selected|
-        if column_alias = selected.var
-          next false unless output_column_name(column_alias.to_s) == name
-          next true if expression.nil?
-        end
-
-        next true if target_wildcard?(selected)
-
-        case value = selected.value
-        when Symbol
-          value.to_s == name
-        when String
-          sources.includes?(value)
-        else
-          false
-        end
-      end
-    end
-
-    private def target_wildcard?(selected : SQL::Column) : Bool
-      return false unless selected.var.nil?
-
-      selected.value == "#{SQL.escape(T.table)}.*" ||
-        (unquoted_order_identifier?(T.table.to_s) && selected.value == "#{T.table}.*")
-    end
-
-    private def order_column_sources(expression : String?, name : String) : Array(String)
-      sources = [SQL.escape(name)]
-      unquoted_name = unquoted_order_identifier?(name)
-      sources << name if unquoted_name
-
-      if expression
-        sources << expression
-      else
-        sources << "#{SQL.escape(T.table)}.#{SQL.escape(name)}"
-        sources << "#{T.table}.#{name}" if unquoted_name && unquoted_order_identifier?(T.table.to_s)
-      end
-
-      sources
-    end
-
-    private def unquoted_order_identifier?(name : String)
-      first = name[0]?
-      return false unless first && (('a' <= first && first <= 'z') || first == '_')
-
-      name.each_char.all? do |char|
-        ('a' <= char && char <= 'z') || ('0' <= char && char <= '9') || char == '_' || char == '$'
       end
     end
 
@@ -803,27 +305,8 @@ module Lustra::Model
     end
 
     # :nodoc:
-    # Set a query cache on this Collection. Fetching and enumeration will use
-    # the cache instead of calling SQL.
-    def cached(cache : Lustra::Model::QueryCache)
-      @cache = cache
-
-      self
-    end
-
-    # :nodoc:
-    def with_cached_result(r : Array(T))
+    def with_cached_result(r : Array(T), @cached_association = nil)
       @cached_result = r
-
-      self
-    end
-
-    # :nodoc:
-    # Used internally to fetch models if the collection is flagged as polymorphic.
-    def flag_as_polymorphic!(@polymorphic_key, scope : Enumerable(String))
-      @polymorphic = true
-      polymorphic_scope = @polymorphic_scope = Set(String).new
-      scope.each { |x| polymorphic_scope.add(x) }
 
       self
     end
@@ -885,12 +368,7 @@ module Lustra::Model
     end
 
     private def build_fetched_model(hash : Hash(String, Lustra::SQL::Any), fetch_columns : Bool) : T
-      if @polymorphic
-        type = hash[@polymorphic_key].as(String)
-        Lustra::Model::Factory.build(type, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache).as(T)
-      else
-        Lustra::Model::Factory.build(T, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache)
-      end
+      Lustra::Model::Factory.build(T, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache)
     end
 
     private def fetch_models(fetch_columns : Bool) : Array(T)
@@ -1044,12 +522,15 @@ module Lustra::Model
 
     # Check whether the query returns any row.
     def any? : Bool
-      cr = @cached_result
+      if rows = @cached_result
+        return !rows.empty?
+      end
+      return false if @limit == 0
 
-      return !cr.empty? if cr
+      # Replacing the projection with 1 can collapse distinct rows before OFFSET.
+      return exists? if is_distinct? || !@columns.empty?
 
-      query = dup.clear_before_query_triggers.clear_select.clear_order_bys.select("1")
-      query.limit(1) unless query.limit == 0
+      query = dup.clear_before_query_triggers.clear_order_bys.select("1").limit(1)
       query.fetch { |_| return true }
 
       false
@@ -1087,11 +568,6 @@ module Lustra::Model
       self
     end
 
-    # Alias for `Collection#<<`
-    def add(item : T)
-      self << item
-    end
-
     private def handle_append_operation(item : T)
       if append_operation = self.append_operation
         append_operation.call(item) if run_append_operation_after_create?
@@ -1107,13 +583,12 @@ module Lustra::Model
       item
     end
 
-    # Unlink the model currently referenced through a `has_many through` relation.
+    # Unlink the model from a `has_many through` association.
     #
-    # If the current collection doesn't come from a `has_many through` relation,
-    # this method will throw `Lustra::SQL::OperationNotPermittedError`.
+    # Raises `Lustra::SQL::OperationNotPermittedError` if the collection
+    # does not support unlinking.
     #
-    # Returns `true` if unlinking is successful (e.g. one or more rows have been
-    # updated), or `false` otherwise.
+    # Returns `self` for chaining.
     def unlink(item : T)
       unlink_operation = self.unlink_operation
 
@@ -1137,9 +612,11 @@ module Lustra::Model
           " This collection is a plain #{T}.query result."
         end
 
-      "Cannot #{operation} #{item.class} on this collection. " \
-      "This operation is only available on writable `has_many` or `has_many through` association collections." \
-      "#{relation} Use an association collection such as `user.posts`, not `#{T}.query`."
+      Lustra::SQL::OperationNotPermittedError.new(
+        "Cannot #{operation} #{item.class} on this collection. " \
+        "This operation is only available on writable `has_many` or `has_many through` association collections." \
+        "#{relation} Use an association collection such as `user.posts`, not `#{T}.query`."
+      )
     end
 
     # Create an array from the query.
@@ -1358,6 +835,8 @@ module Lustra::Model
     # Get the first row from the collection query.
     # if not found, return `nil`
     def first(fetch_columns = false) : T?
+      return if limit == 0
+
       previous_order_bys = order_bys.dup
       previous_limit = limit
 
@@ -1365,7 +844,7 @@ module Lustra::Model
         order_by(Lustra::SQL.escape("#{T.__pkey__}"), :asc) if T.__pkey__ || order_bys.empty?
 
         limit(1).fetch do |hash|
-          return Lustra::Model::Factory.build(T, hash, persisted: true, cache: @cache, fetch_columns: fetch_columns)
+          return build_fetched_model(hash, fetch_columns)
         end
 
         nil
@@ -1384,20 +863,18 @@ module Lustra::Model
     # Get the last row from the collection query.
     # if not found, return `nil`
     def last(fetch_columns = false) : T?
+      return if limit == 0
+
       previous_order_bys = order_bys.dup
       previous_limit = limit
 
       begin
         order_by("#{T.__pkey__}", :asc) if T.__pkey__ || order_bys.empty?
 
-        new_order = order_bys.map do |x|
-          Lustra::SQL::Query::OrderBy::Record.new(x.op, (x.dir == :asc ? :desc : :asc), nil)
-        end
-
-        clear_order_bys.order_by(new_order)
+        reverse_order_by
 
         limit(1).fetch do |hash|
-          return Lustra::Model::Factory.build(T, hash, persisted: true, cache: @cache, fetch_columns: fetch_columns)
+          return build_fetched_model(hash, fetch_columns)
         end
 
         nil
@@ -1462,6 +939,8 @@ module Lustra::Model
 
     # Add a computed count column for the given association without loading the
     # associated records.
+    # A through association counts distinct target records. Pass the join
+    # table name to count links, including repeated links to the same target.
     #
     # ```
     # User.query.with_count(:posts)
@@ -1474,8 +953,26 @@ module Lustra::Model
 
       self.select(base_select) if columns.empty?
       self.select(SQL::Column.new(association_count_sql(association), count_alias))
-      group_by("#{table}.#{T.__pkey__}") if !joins.empty? && group_bys.empty?
+      if !joins.empty? && group_bys.empty?
+        group_by("#{Lustra::SQL.escape(table)}.#{Lustra::SQL.escape(owner_key_column)}")
+      end
       self
+    end
+
+    # Direct associations name an owner attribute, which can map to a
+    # different database column.
+    private def owner_key_column(attribute : String? = nil) : String
+      key = attribute || T.__pkey__
+      {% for name, column in parse_type(T.name.stringify).resolve.constant(:COLUMNS) %}
+        {% if column[:crystal_variable_name].stringify != name %}
+          return {{ name }} if key == {{ column[:crystal_variable_name].stringify }}
+        {% end %}
+      {% end %}
+      key
+    end
+
+    protected def owner_key_subquery(attribute : String?)
+      key_subquery(owner_key_column(attribute))
     end
 
     # Build a single-column key query while preserving selected expressions
@@ -1496,9 +993,18 @@ module Lustra::Model
         .use_connection(connection_name)
     end
 
+    # Filter by target type only after the owner query applies its offset and limit.
+    protected def polymorphic_key_subquery(column : String, type_column : String, target_type : String)
+      source = dup.select(SQL::Column.new(
+        "#{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(type_column)}",
+        SQL::QUERY_TYPE_ALIAS
+      ))
+      key_subquery(column, source).where { var(SQL::QUERY_SOURCE_ALIAS, SQL::QUERY_TYPE_ALIAS) == target_type }
+    end
+
     private def unknown_association_message(association, advice : String)
       available = {% begin %}
-        {% available_associations = T::RELATIONS.keys.map(&.stringify).sort %}
+        {% available_associations = parse_type(T.name.stringify).resolve.constant(:RELATIONS).keys.map(&.stringify).sort %}
         {% if available_associations.empty? %}
           "none"
         {% else %}
@@ -1513,7 +1019,7 @@ module Lustra::Model
     private def association_primary_key_sql(association : Lustra::SQL::Symbolic)
       {% begin %}
         case association.to_s
-        {% for name, settings in T::RELATIONS %}
+        {% for name, settings in parse_type(T.name.stringify).resolve.constant(:RELATIONS) %}
           when "{{ name }}"
             {% if settings[:relation_type] == :has_many || settings[:relation_type] == :has_many_through %}
               %relation_table = {{ settings[:type] }}.table
@@ -1551,7 +1057,7 @@ module Lustra::Model
     private def association_count_sql(association : Lustra::SQL::Symbolic)
       {% begin %}
         case association.to_s
-        {% for name, settings in T::RELATIONS %}
+        {% for name, settings in parse_type(T.name.stringify).resolve.constant(:RELATIONS) %}
           when "{{ name }}"
             {% if settings[:relation_type] == :has_many %}
               %foreign_key =
@@ -1566,12 +1072,7 @@ module Lustra::Model
               %relation_table = {{ settings[:type] }}.table
               %relation_table_source = {{ settings[:type] }}.full_table_name
 
-              %primary_key =
-                {% if settings[:primary_key] %}
-                  "{{ settings[:primary_key] }}"
-                {% else %}
-                  T.__pkey__
-                {% end %}
+              %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
               count_condition = "#{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)}"
 
@@ -1592,12 +1093,7 @@ module Lustra::Model
               %relation_table = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.table
               %relation_table_source = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.full_table_name
 
-              %primary_key =
-                {% if settings[:primary_key] %}
-                  "{{ settings[:primary_key] }}"
-                {% else %}
-                  T.__pkey__
-                {% end %}
+              %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
               "(SELECT COUNT(*) FROM #{%relation_table_source} WHERE #{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)})"
             {% elsif settings[:relation_type] == :belongs_to %}
@@ -1626,7 +1122,7 @@ module Lustra::Model
                 "(SELECT COUNT(*) FROM #{%relation_table_source} WHERE #{count_condition})"
               {% end %}
             {% elsif settings[:relation_type] == :has_many_through %}
-              %through_table = {{ settings[:through] }}.table
+              %through_table = Lustra::SQL.escape({{ settings[:through] }}.table)
               %through_table_source = {{ settings[:through] }}.full_table_name
 
               %own_key =
@@ -1636,7 +1132,19 @@ module Lustra::Model
                   T.table.to_s.singularize + "_id"
                 {% end %}
 
-              "(SELECT COUNT(*) FROM #{%through_table_source} WHERE #{Lustra::SQL.escape(%through_table)}.#{Lustra::SQL.escape(%own_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(T.__pkey__)})"
+              %through_key =
+                {% if settings[:foreign_key] %}
+                  "{{ settings[:foreign_key] }}"
+                {% else %}
+                  {{ settings[:type] }}.table.to_s.singularize + "_id"
+                {% end %}
+
+              # The target can be the same table as the outer owner.
+              %target_key = "__lustra_target.#{Lustra::SQL.escape({{ settings[:type] }}.__pkey__)}"
+              "(SELECT COUNT(DISTINCT #{%target_key}) FROM #{%through_table_source} " \
+                "INNER JOIN #{{{ settings[:type] }}.full_table_name} AS __lustra_target " \
+                "ON #{%target_key} = #{%through_table}.#{Lustra::SQL.escape(%through_key)} " \
+                "WHERE #{%through_table}.#{Lustra::SQL.escape(%own_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(T.__pkey__)})"
             {% end %}
           {% if settings[:relation_type] == :has_many_through %}
             when {{ settings[:through] }}.table
@@ -1668,7 +1176,7 @@ module Lustra::Model
     )
       {% begin %}
         case association.to_s
-        {% for name, settings in T::RELATIONS %}
+        {% for name, settings in parse_type(T.name.stringify).resolve.constant(:RELATIONS) %}
           when "{{ name }}"
             {% if settings[:relation_type] == :has_many %}
               # has_many :posts => posts.user_id = users.id
@@ -1684,12 +1192,7 @@ module Lustra::Model
               %relation_table = {{ settings[:type] }}.table
               %relation_table_source = {{ settings[:type] }}.full_table_name
 
-              %primary_key =
-                {% if settings[:primary_key] %}
-                  "{{ settings[:primary_key] }}"
-                {% else %}
-                  T.__pkey__
-                {% end %}
+              %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
               condition = "#{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)}"
               {% if settings[:as] %}
@@ -1710,12 +1213,7 @@ module Lustra::Model
                 %relation_table = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.table
                 %relation_table_source = {{ settings[:type].stringify.gsub(/\s*\|\s*Nil/, "").gsub(/\s*\|\s*::Nil/, "").id }}.full_table_name
 
-                %primary_key =
-                  {% if settings[:primary_key] %}
-                    "{{ settings[:primary_key] }}"
-                  {% else %}
-                    T.__pkey__
-                  {% end %}
+                %primary_key = owner_key_column({{ settings[:primary_key] ? settings[:primary_key].stringify : nil }})
 
                 condition = "#{Lustra::SQL.escape(%relation_table)}.#{Lustra::SQL.escape(%foreign_key)} = #{Lustra::SQL.escape(T.table)}.#{Lustra::SQL.escape(%primary_key)}"
                 join(%relation_table_source, type, condition, lateral)
@@ -1801,6 +1299,26 @@ module Lustra::Model
       {% end %}
     end
 
+    # Keep joins and pagination inside the key selection so the write uses
+    # the same rows in one statement, including orders by selected aliases.
+    protected def scoped_write_predicates(table)
+      {% begin %}
+        {% keys = parse_type(T.name.stringify).resolve.constant(:COLUMNS).values.select { |column| column[:primary] } %}
+        {% if keys.size == 1 %}
+          unless table == T.full_table_name
+            raise SQL::QueryBuildingError.new("Scoped bulk writes require the model's own table")
+          end
+
+          key = {{ keys.first[:db_column_name] }}
+          source = dup
+          source.select(print_wildcard) if @columns.empty?
+          [condition_node(key, key_subquery(key, source))] of Lustra::Expression::Node
+        {% else %}
+          super
+        {% end %}
+      {% end %}
+    end
+
     # Delete all the rows which would have been returned by this collection WITHOUT callbacks.
     # This is a bulk operation that doesn't load models into memory.
     # Is equivalent to `collection.to_delete.execute_and_count`.
@@ -1811,9 +1329,7 @@ module Lustra::Model
     #
     # Returns the number of rows affected.
     def delete_all : Int64
-      affected = to_delete.execute_and_count
-      change! # because we want to clear the caches in case we do something with the collection later
-      affected
+      to_delete.execute_and_count.tap { invalidate_write_cache }
     end
 
     # Delete all matching rows and return selected columns as typed tuples.
@@ -1826,13 +1342,11 @@ module Lustra::Model
     # )
     # ```
     def delete_all(returning : T) forall T
-      deleted = to_delete.execute_returning(returning)
-      change!
-      deleted
+      to_delete.execute_returning(returning).tap { invalidate_write_cache }
     end
 
     # Destroy all the rows which would have been returned by this collection WITH callbacks.
-    # This loads each model into memory and calls `destroy` on it, triggering all `:delete` callbacks.
+    # This loads each model into memory and calls `destroy` on it, triggering all `:destroy` callbacks.
     # Use `delete_all` if you don't need callbacks (much faster for large datasets).
     #
     # ```
@@ -1845,10 +1359,11 @@ module Lustra::Model
     #
     # Returns `self` for chaining.
     def destroy_all : self
-      each do |model|
-        model.destroy
-      end
-      change! # because we want to clear the caches in case we do something with the collection later
+      each(&.destroy)
+      self
+    ensure
+      # Earlier rows may have been deleted before a later callback raised.
+      invalidate_write_cache
     end
 
     # Update all the rows which would have been returned by this collection
@@ -1871,17 +1386,17 @@ module Lustra::Model
     #
     # Returns the number of rows affected.
     def update_all(**fields) : Int64
-      to_update.set(**fields).execute_and_count
+      update_all(fields)
     end
 
     # :ditto:
     def update_all(fields : NamedTuple) : Int64
-      to_update.set(fields).execute_and_count
+      to_update.set(fields).execute_and_count.tap { invalidate_write_cache }
     end
 
     # :ditto:
     def update_all(fields : Hash(String, Lustra::SQL::Any)) : Int64
-      to_update.set(fields).execute_and_count
+      to_update.set(fields).execute_and_count.tap { invalidate_write_cache }
     end
 
     # Update all matching rows and return selected columns as typed tuples.
@@ -1898,12 +1413,20 @@ module Lustra::Model
     # Tuple values follow the declared column order. PostgreSQL does not
     # guarantee the order of the returned rows.
     def update_all(fields : NamedTuple, returning : T) forall T
-      to_update.set(fields).execute_returning(returning)
+      to_update.set(fields).execute_returning(returning).tap { invalidate_write_cache }
     end
 
     # :ditto:
     def update_all(fields : Hash(String, Lustra::SQL::Any), returning : T) forall T
-      to_update.set(fields).execute_returning(returning)
+      to_update.set(fields).execute_returning(returning).tap { invalidate_write_cache }
+    end
+
+    private def invalidate_write_cache
+      change!
+      if association = @cached_association
+        cache, name = association
+        cache.invalidate(name)
+      end
     end
 
     # Return primary key values while preserving selected expressions required

@@ -12,6 +12,16 @@ module WhereSpec
   end
 
   describe Lustra::SQL::Query::Where do
+    it "extends a copied OR group without changing the original filter" do
+      original = Lustra::SQL.select("value")
+        .from("(VALUES (1), (2), (3)) AS entries(value)")
+        .where { value == 1 }.or { value == 2 }.order_by(:value)
+      copy = original.dup.or { value == 3 }
+
+      original.to_a.map(&.["value"]).should eq([1, 2])
+      copy.to_a.map(&.["value"]).should eq([1, 2, 3])
+    end
+
     it "clears all predicates on a copy while preserving ordering and limits" do
       original = Lustra::SQL.select("value")
         .from("(VALUES (1), (2), (3), (4)) AS entries(value)")

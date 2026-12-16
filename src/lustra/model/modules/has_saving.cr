@@ -8,8 +8,8 @@
 # - `:update` callbacks: triggered when an existing record is updated
 # - `:destroy` callbacks: triggered when a record is destroyed
 #
-# The callbacks are triggered via `with_triggers`, which calls
-# `Lustra::Model::EventManager`.
+# Save callbacks run inside the transaction so a failing after-save callback
+# can restore the model state before the transaction rolls back.
 module Lustra::Model::HasSaving
   # Default class-wise read_only? method is `false`
   macro included # When included into Model
@@ -18,6 +18,7 @@ module Lustra::Model::HasSaving
 
       # Import a batch of models in one SQL insert query.
       # Each model must be non-persisted.
+      # An empty batch returns an empty array without executing a query.
       #
       # `on_conflict` callback can be optionally enabled to manage database
       # constraints.
@@ -32,6 +33,7 @@ module Lustra::Model::HasSaving
       # users = User.import(users)
       # ```
       def self.import(array : Enumerable(self), on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
+        __validate_counter_caches!
         array.each do |item|
           raise "One of your model is persisted while calling import" if item.persisted?
         end
@@ -42,6 +44,7 @@ module Lustra::Model::HasSaving
           item.trigger_before_events(:create)
           item.to_h
         end
+        return [] of self if hashes.empty?
 
         query = Lustra::SQL.insert_into(self.full_table_name, hashes).returning("*")
         on_conflict.call(query) if on_conflict
@@ -68,7 +71,8 @@ module Lustra::Model::HasSaving
   # Optionally, you can pass a `Proc` to refine the `INSERT` with on conflict
   # resolution functions.
   #
-  # Return `false` if validation fails or conflict handling returns no row.
+  # Return `false` if validation fails, conflict handling skips the insert,
+  # or an update affects no rows. An unsuccessful update keeps pending changes.
   # Return `true` if the model has been saved correctly.
   #
   # Example:
@@ -113,9 +117,8 @@ module Lustra::Model::HasSaving
     save(on_conflict: block)
   end
 
-  # Performs `save` call, but instead of returning `false` if validation failed
-  # or conflict handling skipped the insert,
-  # raise `Lustra::Model::InvalidError` exception
+  # Raises `Lustra::Model::InvalidError` if validation fails, conflict handling
+  # skips the insert, or an update affects no rows.
   # Automatically handles built associations
   def save!(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
     raise Lustra::Model::ReadOnlyError.new(self) if self.class.read_only?
@@ -186,9 +189,20 @@ module Lustra::Model::HasSaving
   #
   # Returns `true` if successfully deleted, `false` otherwise.
   def delete
+    delete_record(with_counters: false)
+  end
+
+  private def delete_record(with_counters : Bool)
     return false unless persisted?
 
-    Lustra::SQL::DeleteQuery.new.from(self.class.full_table_name).where { var("#{self.class.__pkey__}") == __pkey__ }.execute(@@connection)
+    query =
+      Lustra::SQL
+        .delete(self.class.full_table_name)
+        .where { var(self.class.__pkey__) == __pkey__ }
+        .use_connection(@@connection)
+
+    deleted = with_counters ? destroy_row(query) : query.execute_and_count > 0
+    return false unless deleted
 
     @persisted = false
     clear_change_flags
@@ -209,11 +223,9 @@ module Lustra::Model::HasSaving
   def destroy
     return false unless persisted?
 
+    self.class.__validate_counter_caches!
     with_triggers(:destroy) do
-      Lustra::SQL::DeleteQuery.new.from(self.class.full_table_name).where { var("#{self.class.__pkey__}") == __pkey__ }.execute(@@connection)
-
-      @persisted = false
-      clear_change_flags
+      return false unless delete_record(with_counters: true)
     end
 
     true
@@ -236,7 +248,7 @@ module Lustra::Model::HasSaving
 
     # Update database atomically
     escaped_column = Lustra::SQL.escape(column_name)
-    updates = {} of String => Lustra::SQL::UpdateQuery::Updatable
+    updates = {} of String => Lustra::SQL::WriteValue
     updates[column_name] = Lustra::SQL.unsafe("#{escaped_column} + #{Lustra::Expression[by]}")
     result = nil.as(Hash(String, Lustra::SQL::Any)?)
     Lustra::SQL.update(self.class.full_table_name)
@@ -320,6 +332,7 @@ module Lustra::Model::HasSaving
   # - Timestamp updates (updated_at will NOT change)
   #
   # Returns `self` for chaining.
+  # Raises `Lustra::SQL::RecordNotFoundError` if the update affects no rows.
   def update_column(column : Symbol | String, value)
     column_name = column.to_s
     update_columns_direct({column_name => value})
@@ -338,6 +351,7 @@ module Lustra::Model::HasSaving
   # - Timestamp updates (updated_at will NOT change)
   #
   # Returns `self` for chaining.
+  # Raises `Lustra::SQL::RecordNotFoundError` if the update affects no rows.
   def update_columns(**columns)
     update_columns_direct(columns)
   end
@@ -360,11 +374,7 @@ module Lustra::Model::HasSaving
       db_columns[name.to_s] = column_to_db(name.to_s, value)
     end
 
-    # Update database directly
-    Lustra::SQL.update(self.class.full_table_name)
-      .set(db_columns)
-      .where { raw(self.class.__pkey__) == __pkey__ }
-      .execute(@@connection)
+    raise Lustra::SQL::RecordNotFoundError.new if update_row(db_columns).zero?
 
     # Update in-memory values
     reset(columns)
@@ -372,31 +382,57 @@ module Lustra::Model::HasSaving
     self
   end
 
+  private def update_row(columns)
+    Lustra::SQL
+      .update(self.class.full_table_name)
+      .set(columns)
+      .where { var(self.class.__pkey__) == __pkey__ }
+      .execute_and_count(@@connection)
+  end
+
   private def save_record(on_conflict : (Lustra::SQL::InsertQuery ->)?, save_associations : Bool)
     return false if self.class.read_only?
 
-    with_triggers(:save) do
-      return false unless valid?
+    self.class.__validate_counter_caches!
+    with_save_transaction do |cnx|
+      register_save_rollback(cnx)
+      trigger_before_events(:save)
+      Lustra::SQL.rollback unless valid?
 
       save_built_associations if save_associations
 
       if persisted?
-        h = update_h
-        unless h.empty?
+        unless update_h.empty?
           with_triggers(:update) do
-            save_main_model(on_conflict)
+            Lustra::SQL.rollback unless save_main_model(on_conflict)
           end
         end
       else
-        return false unless save_new_model(on_conflict)
+        with_triggers(:create) do
+          Lustra::SQL.rollback unless save_main_model(on_conflict)
+        end
       end
 
       handle_through_associations if save_associations
 
       clear_change_flags
+      trigger_after_events(:save)
       clear_built_associations if save_associations
+      true
+    end
+  end
 
-      return true
+  # A failed save must preserve earlier writes in the caller's transaction.
+  private def with_save_transaction(&)
+    connection = self.class.connection
+    Lustra::SQL::ConnectionPool.with_connection(connection) do |cnx|
+      if cnx._in_transaction?
+        saved = false
+        Lustra::SQL.with_savepoint(connection_name: connection) { saved = yield cnx }
+        saved
+      else
+        Lustra::SQL.transaction(connection) { yield cnx } || false
+      end
     end
   end
 
@@ -408,24 +444,13 @@ module Lustra::Model::HasSaving
     end
   end
 
-  private def save_new_model(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
-    with_column_state_rollback do
-      with_triggers(:create) do
-        return false unless save_main_model(on_conflict)
-      end
-    end
-    true
-  rescue e
-    @persisted = false
-    raise e
-  end
-
   private def save_main_model(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
     if persisted?
       h = update_h
 
-      unless h.empty?
-        Lustra::SQL.update(self.class.full_table_name).set(update_h).where { var("#{self.class.__pkey__}") == __pkey__ }.execute(@@connection)
+      if !h.empty? && update_with_counter_cache(h).zero?
+        add_error("Update affected no rows")
+        return false
       end
     else
       query = Lustra::SQL.insert_into(self.class.full_table_name, to_h).returning("*")

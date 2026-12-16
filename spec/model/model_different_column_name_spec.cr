@@ -1,6 +1,13 @@
 require "../spec_helper"
 
 module ModelDifferentColumnNameSpec
+  class MappedOwner
+    include Lustra::Model
+
+    column key : Int32, primary: true, column_name: "OwnerKey"
+    column label : String?, column_name: "OwnerLabel"
+  end
+
   class Brand
     include Lustra::Model
 
@@ -28,6 +35,19 @@ module ModelDifferentColumnNameSpec
 
   describe "Lustra::Model" do
     context "Column definition" do
+      it "uses the mapped JSON key and distinguishes omitted fields from explicit nulls" do
+        owner = MappedOwner.from_json(%({"OwnerKey":7,"OwnerLabel":"Tom"}))
+        owner.key.should eq(7)
+        owner.label.should eq("Tom")
+
+        owner.set_from_json(%({"OwnerKey":8}))
+        owner.key.should eq(8)
+        owner.label.should eq("Tom")
+        owner.set_from_json(%({"OwnerLabel":null}))
+        owner.label.should be_nil
+        owner.key.should eq(8)
+      end
+
       it "define properties in the model with a name different of the column name in PG" do
         # Here the column "name" is linked to "brand_name" in postgreSQL
         temporary do

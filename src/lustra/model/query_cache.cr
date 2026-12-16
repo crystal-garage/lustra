@@ -56,16 +56,9 @@ class Lustra::Model::QueryCache
     @cache[CacheKey.new(relation_name, relation_value, T.name)] = arr.unsafe_as(Pointer(Nil))
   end
 
-  # Perform operations with the cache, then clear it.
-  def with_cache(&)
-    yield
-  ensure
-    clear
-  end
-
-  # Empty the cache and mark all relations as inactive.
-  def clear
-    @cache.clear
-    @cache_activation.clear
+  # Bulk updates can move rows between owners or change shared rows.
+  def invalidate(relation_name : String)
+    @cache_activation.delete(relation_name)
+    @cache.reject! { |key, _| key.relation_name == relation_name }
   end
 end

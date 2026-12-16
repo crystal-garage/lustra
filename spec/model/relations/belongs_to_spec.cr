@@ -28,6 +28,8 @@ module BelongsToSpec
 
         Post.find!(post.id).user_id.should eq(new_user.id)
         post.user.id.should eq(new_user.id)
+        original_user.reload.posts_count.should eq(1)
+        new_user.reload.posts_count.should eq(0)
       end
     end
 
@@ -67,6 +69,8 @@ module BelongsToSpec
         post.user.id.should eq(new_user.id)
         post.save!
         Post.find!(post.id).user_id.should eq(new_user.id)
+        original_user.reload.posts_count.should eq(0)
+        new_user.reload.posts_count.should eq(1)
       end
     end
 

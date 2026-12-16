@@ -4,10 +4,9 @@ require "./relations/*"
 # class Model
 #   include Lustra::Model
 #
-#   has_many posts : Post, foreign_key: Model.underscore_name + "_id", no_cache : false
+#   has_many posts : Post, foreign_key: "model_id"
 #
 #   has_one passport : Passport
-#   has_many posts
 # end
 # ```
 module Lustra::Model::HasRelations
@@ -15,6 +14,11 @@ module Lustra::Model::HasRelations
     macro included # In RealModel
       # :nodoc:
       RELATIONS = {} of Nil => Nil
+
+      macro inherited
+        # :nodoc:
+        RELATIONS = {} of Nil => Nil
+      end
     end
   end
 
@@ -41,10 +45,6 @@ module Lustra::Model::HasRelations
     name,
     foreign_key = nil,
     primary_key = nil,
-    no_cache = false,
-    polymorphic = false,
-    foreign_key_type = nil,
-    autosave = false,
   )
     {%
       foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
@@ -57,7 +57,6 @@ module Lustra::Model::HasRelations
 
         foreign_key: foreign_key,
         primary_key: primary_key,
-        no_cache:    no_cache,
       }
     %}
   end
@@ -72,6 +71,9 @@ module Lustra::Model::HasRelations
   # While a `has_many` relation returns a list of models, `has_one` returns only
   # one model when called.
   #
+  # Direct associations accept `primary_key:` and `as:`. With `through:`, use
+  # `own_key:` for the column on the join table that references the owner.
+  #
   # Example:
   #
   # ```
@@ -83,52 +85,45 @@ module Lustra::Model::HasRelations
   # ```
   macro has_many(
     name,
+    *,
     through = nil,
     foreign_key = nil,
     own_key = nil,
     primary_key = nil,
-    no_cache = false,
-    polymorphic = false,
-    foreign_key_type = nil,
     autosave = false,
     as polymorphic_as = nil,
   )
     {%
+      foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
+
       if through != nil
+        raise "has_many #{name.var}: primary_key: cannot be used with through:" if primary_key != nil
+        raise "has_many #{name.var}: as: cannot be used with through:" if polymorphic_as != nil
+
         own_key = own_key.id if own_key.is_a?(SymbolLiteral) || own_key.is_a?(StringLiteral)
-        foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
-        foreign_key_type = foreign_key_type.id if foreign_key_type.is_a?(SymbolLiteral) || foreign_key_type.is_a?(StringLiteral)
 
         RELATIONS[name.var.id] = {
           relation_type: :has_many_through,
           type:          name.type,
 
-          through: through,
-          own_key: own_key,
-
-          foreign_key:      foreign_key,
-          foreign_key_type: foreign_key_type,
-
-          polymorphic: polymorphic,
+          through:     through,
+          own_key:     own_key,
+          foreign_key: foreign_key,
           autosave:    autosave,
         }
       else
-        foreign_key = foreign_key.id if foreign_key.is_a?(SymbolLiteral) || foreign_key.is_a?(StringLiteral)
+        raise "has_many #{name.var}: own_key: requires through:" if own_key != nil
+
         primary_key = primary_key.id if primary_key.is_a?(SymbolLiteral) || primary_key.is_a?(StringLiteral)
         polymorphic_as = polymorphic_as.id if polymorphic_as.is_a?(SymbolLiteral) || polymorphic_as.is_a?(StringLiteral)
-        foreign_key_type = foreign_key_type.id if foreign_key_type.is_a?(SymbolLiteral) || foreign_key_type.is_a?(StringLiteral)
 
         RELATIONS[name.var.id] = {
           relation_type: :has_many,
           type:          name.type,
 
-          foreign_key:      foreign_key,
-          primary_key:      primary_key,
-          as:               polymorphic_as,
-          foreign_key_type: foreign_key_type,
-
-          no_cache:    no_cache,
-          polymorphic: polymorphic,
+          foreign_key: foreign_key,
+          primary_key: primary_key,
+          as:          polymorphic_as,
           autosave:    autosave,
         }
       end
@@ -144,8 +139,8 @@ module Lustra::Model::HasRelations
   # ```
   macro belongs_to(
     name,
+    *,
     foreign_key = nil,
-    no_cache = false,
     primary = false,
     foreign_key_type = Int64,
     touch = nil,
@@ -191,7 +186,6 @@ module Lustra::Model::HasRelations
         foreign_key:       foreign_key,
         nilable:           nilable,
         primary:           primary,
-        no_cache:          no_cache,
         foreign_key_type:  foreign_key_type,
         touch:             touch,
         counter_cache:     counter_cache,
@@ -205,8 +199,24 @@ module Lustra::Model::HasRelations
   # :nodoc:
   # Generate the relations by calling the macro
   macro __generate_relations__
+    {% if @type.superclass < Lustra::Model %}
+      {% for name, settings in @type.superclass.constant(:RELATIONS) %}
+        {% RELATIONS[name] = settings unless RELATIONS.has_key?(name) %}
+      {% end %}
+    {% end %}
+
+    # Each model needs a local write method for the counter callbacks to wrap
+    # with previous_def, including subclasses that inherit associations.
+    private def update_with_counter_cache(columns)
+      update_row(columns)
+    end
+
+    {% counter_keys = {} of Nil => Nil %}
     {% for name, settings in RELATIONS %}
       {% if settings[:relation_type] == :belongs_to %}
+        {% if settings[:counter_cache] %}
+          {% counter_keys[name] = settings[:foreign_key] ? settings[:foreign_key].stringify : name.stringify.underscore + "_id" %}
+        {% end %}
         Relations::BelongsToMacro.generate(
           {{ @type }},
           {{ name }},
@@ -214,7 +224,6 @@ module Lustra::Model::HasRelations
           {{ settings[:nilable] }},
           {{ settings[:foreign_key] }},
           {{ settings[:primary] }},
-          {{ settings[:no_cache] }},
           {{ settings[:foreign_key_type] }},
           {{ settings[:touch] }},
           {{ settings[:counter_cache] }},
@@ -254,5 +263,42 @@ module Lustra::Model::HasRelations
         {% raise "I don't know this relation: #{settings[:relation_type]}" %}
       {% end %}
     {% end %}
+
+    # Clear the query cache and all cached belongs_to associations.
+    def invalidate_caching : self
+      @cache = nil
+      {% for name, settings in RELATIONS %}
+        {% if settings[:relation_type] == :belongs_to %}
+          @_cached_{{ name }} = nil
+          @_bt_pending_{{ name }} = false
+        {% end %}
+      {% end %}
+      self
+    end
+
+    # :nodoc:
+    def self.__validate_counter_caches!
+      {% for name in counter_keys.keys %}
+        {{ RELATIONS[name][:type] }}.__check_counter_connection!(self)
+      {% end %}
+    end
+
+    private def destroy_row(query)
+      {% if counter_keys.empty? %}
+        query.execute_and_count > 0
+      {% else %}
+        # A stale or edited child may reference a different parent than the deleted row.
+        keys = {{ counter_keys.values }}.map { |key| Lustra::SQL.escape(key) }
+        deleted = nil
+        query.returning(keys.join(", ")).fetch { |row| deleted = row }
+        return false unless row = deleted
+
+        {% for name, key in counter_keys %}
+          parent_id = row[{{ key }}]
+          _bt_adjust_counter_{{ name }}({{ RELATIONS[name][:type] }}, parent_id, -1) unless parent_id.nil?
+        {% end %}
+        true
+      {% end %}
+    end
   end
 end

@@ -29,7 +29,7 @@ module Lustra::Model::Relations::HasOneMacro
       cache = @cache
 
       if cache && cache.active?("{{ method_name }}")
-        arr = cache.hit("{{ method_name }}", self.__pkey_column__.to_sql_value, {{ relation_type }})
+        arr = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }})
         arr.first?
       else
         query = ({{ relation_type }}).query.where { raw(%foreign_key) == %primary_key }.limit(1)
@@ -47,14 +47,12 @@ module Lustra::Model::Relations::HasOneMacro
     class Collection
       # Eager load the has_one relation {{ method_name }}.
       # Use it to avoid N+1 queries.
-      def with_{{ method_name }}(fetch_columns = false, &block : {{ relation_type }}::Collection ->) : self
+      def with_{{ method_name }}(&block : {{ relation_type }}::Collection ->) : self
         before_eager_load do |query|
           collection = query.as(typeof(self))
-          %primary_key = {{ (primary_key || "#{relation_type}.__pkey__").id }}
           %foreign_key = {% if foreign_key %} "{{ foreign_key }}" {% else %} ({{ self_type }}.table.to_s.singularize + "_id") {% end %}
 
-          # SELECT * FROM foreign WHERE foreign_key IN ( SELECT primary_key FROM parents )
-          sub_query = collection.key_subquery(%primary_key)
+          sub_query = collection.owner_key_subquery({{ primary_key ? primary_key.stringify : nil }})
 
           qry = {{ relation_type }}.query.where { raw(%foreign_key).in?(sub_query) }
           block.call(qry)
@@ -76,8 +74,8 @@ module Lustra::Model::Relations::HasOneMacro
         self
       end
 
-      def with_{{ method_name }}(fetch_columns = false)
-        with_{{ method_name }}(fetch_columns) { }
+      def with_{{ method_name }}
+        with_{{ method_name }} { }
       end
     end
   end

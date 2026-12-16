@@ -12,8 +12,10 @@ module Lustra::Model::HasColumns
       macro inherited
         # Reset COLUMNS constants
         COLUMNS = {} of Nil => Nil
-        # The table is the same as the parent table.
-        self.table = \\{{@type.ancestors.first}}.table
+        # Subclasses share the parent table and its database settings.
+        self.table = \\{{@type.superclass}}.table
+        self.schema = \\{{@type.superclass}}.schema
+        self.connection = \\{{@type.superclass}}.connection
       end
     end
   end
@@ -410,17 +412,38 @@ module Lustra::Model::HasColumns
       {% end %}
     end
 
-    private def with_column_state_rollback(&)
+    {% has_model_parent = @type.ancestors.any? { |ancestor| ancestor < Lustra::Model } %}
+
+    private def register_save_rollback(connection)
+      {% if has_model_parent %}
+        super
+      {% end %}
+      was_persisted = @persisted
+      saved_associations = built_associations.transform_values(&.dup) if has_built_associations?
       {% for name, settings in COLUMNS %}
-        saved_{{ settings[:crystal_variable_name] }} = @{{ settings[:crystal_variable_name] }}_column.dup
+        saved_{{ settings[:crystal_variable_name] }}_column = @{{ settings[:crystal_variable_name] }}_column.dup
+      {% end %}
+      {% for name, settings in RELATIONS %}
+        {% if settings[:relation_type] == :belongs_to %}
+          pending_{{ name }} = @_bt_pending_{{ name }}
+          cached_{{ name }} = @_cached_{{ name }}
+        {% end %}
       {% end %}
 
-      yield
-    rescue e
-      {% for name, settings in COLUMNS %}
-        @{{ settings[:crystal_variable_name] }}_column = saved_{{ settings[:crystal_variable_name] }}.not_nil!
-      {% end %}
-      raise e
+      connection._save_rollbacks << ->{
+        @persisted = was_persisted
+        @built_associations = saved_associations if saved_associations
+        {% for name, settings in COLUMNS %}
+          @{{ settings[:crystal_variable_name] }}_column = saved_{{ settings[:crystal_variable_name] }}_column
+        {% end %}
+        {% for name, settings in RELATIONS %}
+          {% if settings[:relation_type] == :belongs_to %}
+            @_bt_pending_{{ name }} = pending_{{ name }}
+            @_cached_{{ name }} = cached_{{ name }}
+          {% end %}
+        {% end %}
+        nil
+      }
     end
 
     # Reset the `changed?` flag on all columns
@@ -430,6 +453,9 @@ module Lustra::Model::HasColumns
     #
     # Returns `self`
     def clear_change_flags
+      {% if has_model_parent %}
+        super
+      {% end %}
       {% for name, settings in COLUMNS %}
         @{{ settings[:crystal_variable_name] }}_column.clear_change_flag
       {% end %}
@@ -445,7 +471,11 @@ module Lustra::Model::HasColumns
     # user.changes  # => {"email" => ["old@test.com", "new@test.com"], "first_name" => [nil, "John"]}
     # ```
     def changes : Hash(String, Tuple(Lustra::SQL::Any, Lustra::SQL::Any))
-      changes_hash = {} of String => Tuple(Lustra::SQL::Any, Lustra::SQL::Any)
+      {% if has_model_parent %}
+        changes_hash = super
+      {% else %}
+        changes_hash = {} of String => Tuple(Lustra::SQL::Any, Lustra::SQL::Any)
+      {% end %}
 
       {% for name, settings in COLUMNS %}
         if @{{ settings[:crystal_variable_name] }}_column.changed?
@@ -469,7 +499,11 @@ module Lustra::Model::HasColumns
     # user.changed  # => ["email", "first_name"]
     # ```
     def changed : Array(String)
-      changed_attrs = [] of String
+      {% if has_model_parent %}
+        changed_attrs = super
+      {% else %}
+        changed_attrs = [] of String
+      {% end %}
 
       {% for name, settings in COLUMNS %}
         if @{{ settings[:crystal_variable_name] }}_column.changed?
@@ -512,6 +546,9 @@ module Lustra::Model::HasColumns
     # Return `true` if the model is dirty (e.g. one or more fields
     #   have been changed.). Return `false` otherwise.
     def changed?
+      {% if has_model_parent %}
+        return true if super
+      {% end %}
       {% for name, settings in COLUMNS %}
         return true if @{{ settings[:crystal_variable_name] }}_column.changed?
       {% end %}

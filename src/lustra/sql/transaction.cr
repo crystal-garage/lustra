@@ -1,6 +1,18 @@
 require "sync/mutex"
 
 module Lustra::SQL::Transaction
+  private class CommitStatement < PG::Statement
+    def command_tag : String
+      protocol = conn
+      protocol.send_query_message(command)
+      completion = protocol.expect_frame(PQ::Frame::CommandComplete)
+      protocol.expect_frame(PQ::Frame::ReadyForQuery)
+      completion.command
+    rescue e : IO::Error
+      raise DB::ConnectionLost.new(connection, cause: e)
+    end
+  end
+
   # Represents the different transaction isolation levels,
   #   as described in https://www.postgresql.org/docs/9.5/transaction-iso.html
   #
@@ -67,7 +79,8 @@ module Lustra::SQL::Transaction
         rescue e
           has_rollback = true
           is_rollback_error = e.is_a?(RollbackError) || e.is_a?(CancelTransactionError)
-          execute(connection, "ROLLBACK --" + (is_rollback_error ? "normal" : "program error")) rescue nil
+          execute(connection, "ROLLBACK --" + (is_rollback_error ? "normal" : "program error")) rescue cnx.close
+          restore_saves(cnx)
           raise e unless is_rollback_error
         ensure
           cnx._in_transaction = false
@@ -75,7 +88,7 @@ module Lustra::SQL::Transaction
           callbacks = @@transaction_mutex.synchronize { @@commit_callbacks.delete(cnx) }
 
           unless has_rollback
-            execute(connection, "COMMIT")
+            commit_transaction(connection, cnx)
 
             # Remove the list from the global hash and execute after commit.
             # This prevents the proc from being called twice if a new Lustra
@@ -87,7 +100,42 @@ module Lustra::SQL::Transaction
     end
   end
 
-  # Register a callback function that fires once when SQL `COMMIT` is called.
+  # Undo later saves first, including repeated saves of the same model.
+  private def restore_saves(connection, count = 0)
+    actions = connection._save_rollbacks
+    while actions.size > count
+      actions.pop.call
+    end
+  end
+
+  private def commit_transaction(connection_name : String, connection : DB::Connection)
+    tag = begin
+      log_query("COMMIT") { CommitStatement.new(connection, "COMMIT").command_tag }
+    rescue e
+      # A server error rejects COMMIT. A lost response leaves its outcome unknown.
+      cause = e.cause
+      if cause.is_a?(PQ::PQError) && cause.field_message(:severity_unlocalized) == "ERROR"
+        restore_saves(connection)
+      end
+      unless connection.closed?
+        execute(connection_name, "ROLLBACK") rescue connection.close
+      end
+      raise e
+    end
+
+    # PostgreSQL returns a ROLLBACK command tag when COMMIT ends an aborted transaction.
+    if tag == "ROLLBACK"
+      restore_saves(connection)
+      raise Lustra::SQL::Error.new("PostgreSQL rolled back the transaction instead of committing")
+    end
+    unless tag == "COMMIT"
+      raise Lustra::SQL::Error.new("Unexpected PostgreSQL command tag for COMMIT: #{tag}")
+    end
+  ensure
+    connection._save_rollbacks.clear
+  end
+
+  # Register a callback that fires once PostgreSQL confirms the commit.
   #
   # This can be used to send email or perform other tasks when you want to be
   # sure the data is committed in the database.
@@ -113,36 +161,39 @@ module Lustra::SQL::Transaction
   end
 
   # Create a stackable transaction using savepoints.
-  #
-  # Example:
+  # Exceptions roll back the block and its commit callbacks before propagating.
+  # Use `rollback` to resume after the block or `rollback_transaction` to cancel the whole transaction.
   #
   # ```
   # Lustra::SQL.with_savepoint do
-  #   # do something
-  #   Lustra::SQL.with_savepoint do
-  #     rollback # < Rollback only the last `with_savepoint` block
+  #   Lustra::SQL.with_savepoint(sp_name: :inner) do
+  #     Lustra::SQL.rollback # Roll back only the inner block.
   #   end
   # end
   # ```
-  def with_savepoint(sp_name : Symbolic? = nil, connection_name : String = "default", &)
-    with_savepoint_impl(sp_name, connection_name) { yield }
-  end
-
-  private def with_savepoint_impl(sp_name : Symbolic?, connection_name : String, &)
+  def with_savepoint(*, connection_name : String = "default", sp_name : Symbolic? = nil, &)
     transaction(connection_name) do |cnx|
+      save_count = cnx._save_rollbacks.size
       callback_count = @@transaction_mutex.synchronize do
         sp_name ||= "sp_#{@@savepoint_uid += 1}"
         @@commit_callbacks[cnx]?.try(&.size) || 0
       end
+      execute(connection_name, "SAVEPOINT #{sp_name}")
+      release = true
       begin
-        execute(connection_name, "SAVEPOINT #{sp_name}")
         yield
-        execute(connection_name, "RELEASE SAVEPOINT #{sp_name}") if cnx._in_transaction?
-      rescue RollbackError
-        if cnx._in_transaction?
-          execute(connection_name, "ROLLBACK TO SAVEPOINT #{sp_name}")
-          discard_savepoint_callbacks(cnx, callback_count)
-        end
+        nil
+      rescue e
+        release = false
+        raise e if e.is_a?(CancelTransactionError) || cnx.closed?
+
+        execute(connection_name, "ROLLBACK TO SAVEPOINT #{sp_name}")
+        discard_savepoint_callbacks(cnx, callback_count)
+        restore_saves(cnx, save_count)
+        release = true
+        raise e unless e.is_a?(RollbackError)
+      ensure
+        execute(connection_name, "RELEASE SAVEPOINT #{sp_name}") if release
       end
     end
   end
@@ -155,15 +206,13 @@ module Lustra::SQL::Transaction
     end
   end
 
-  # Rollback a transaction or return to the previous savepoint in case of a
-  # with_savepoint block.
-  # The params `to` offer
-  def rollback(to = nil)
-    raise RollbackError.new(to)
+  # Roll back the innermost `with_savepoint` block.
+  # Outside a savepoint, roll back the entire transaction.
+  def rollback
+    raise RollbackError.new
   end
 
-  # Rollback the transaction. In case the call is made inside a savepoint block
-  # rollback everything.
+  # Roll back the entire transaction, even inside a savepoint.
   def rollback_transaction
     raise CancelTransactionError.new
   end

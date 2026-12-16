@@ -9,11 +9,7 @@ module Lustra::Model::HasFactory
 
       # Add linking between classes for the EventManager triggers
       macro inherited
-        \\{% for ancestor in @type.ancestors %}
-          \\{% if ancestor < Lustra::Model %}
-            Lustra::Model::EventManager.add_inheritance(\\{{ancestor}}, \\{{@type}})
-          \\{% end %}
-        \\{% end %}
+        Lustra::Model::EventManager.add_inheritance(\\{{@type.superclass}}, \\{{@type}})
       end
     end
   end
@@ -27,14 +23,14 @@ module Lustra::Model::HasFactory
   # Define a simple model factory which is litteraly just a
   # delegate to the constructor.
   macro __register_factory__
-    {% unless POLYMORPHISM_SETTINGS[:has_factory] %}
+    {% unless POLYMORPHISM_SETTINGS[:through] %}
       __default_factory__
     {% end %}
   end
 
   # Define a polymorphic factory, if the model is tagged as polymorphic
   macro polymorphic(through = "type")
-    {% POLYMORPHISM_SETTINGS[:has_factory] = true %}
+    {% POLYMORPHISM_SETTINGS[:through] = through %}
 
     column {{ through.id }} : String
 
@@ -42,23 +38,6 @@ module Lustra::Model::HasFactory
       model = model.as(self)
       model.{{ through.id }} = model.class.name
     end
-
-    # Subclasses are refined using a default scope
-    # to filter by type.
-    macro inherited
-      class Collection < Lustra::Model::CollectionBase(\{{@type}}); end
-
-      def self.query
-        Collection.new.from(table).where { {{ through.id }} == self.name }
-      end
-    end
-
-    # Base class can be refined too, only if the baseclass is not abstract.
-    {% unless @type.abstract? %}
-      def self.query
-        Collection.new.from(table).where { {{ through.id }} == self.name }
-      end
-    {% end %}
 
     def self.polymorphic?
       true

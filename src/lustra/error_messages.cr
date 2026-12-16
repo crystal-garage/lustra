@@ -208,31 +208,6 @@ module Lustra::ErrorMessages
     )
   end
 
-  def polymorphic_unknown_class(class_name)
-    build_error_message(
-      "Impossible to instantiate a new `#{class_name}` using polymorphism.",
-      {
-        "Ensure the type is properly setup in your `polymorphic` helper. " +
-        "Any model which can exists in your database needs to manually be setup as in the example below:\n" +
-        "`polymorphic Dog, Cat, through: \"type\"`\n" +
-        "In this case, if you have a `Cow` object in your database, then add it in the list of allowed polymorphic objects.",
-        "Ensure the name match a fully qualified, with full path, Lustra model:\n" +
-        "`polymorphic ::Animal::Dog, ::Animal::Cat, through: \"type\"`\n" +
-        "The column should then contains `Animal::Dog` and not `Dog`",
-      }
-    )
-  end
-
-  def order_by_error_invalid_order(current_order)
-    build_error_message(
-      "Order by allow only ASC and DESC directions. But #{current_order} was given.",
-      {
-        "Ensure to use :asc, :desc symbol (or string) when constructing your query.",
-        "If the code is dynamic, force the casting to one of the two value above, to avoid SQL injection.",
-      }
-    )
-  end
-
   def query_building_error(message)
     Lustra::SQL::QueryBuildingError.new(
       build_error_message(

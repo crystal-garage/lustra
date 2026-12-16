@@ -197,8 +197,8 @@ module InsertSpec
           Lustra::SQL.execute("CREATE TEMP TABLE bulk_insert_alignment (first_name text, last_name text)")
 
           rows = [
-            {"first_name" => "Ada", "last_name" => "Lovelace"} of Lustra::SQL::Symbolic => Lustra::SQL::InsertQuery::Inserable,
-            {"last_name" => "Hopper", "first_name" => "Grace"} of Lustra::SQL::Symbolic => Lustra::SQL::InsertQuery::Inserable,
+            {"first_name" => "Ada", "last_name" => "Lovelace"} of Lustra::SQL::Symbolic => Lustra::SQL::WriteValue,
+            {"last_name" => "Hopper", "first_name" => "Grace"} of Lustra::SQL::Symbolic => Lustra::SQL::WriteValue,
           ]
 
           Lustra::SQL.insert_into(:bulk_insert_alignment).values(rows).execute

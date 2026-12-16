@@ -1,8 +1,6 @@
 module Lustra::SQL
   class Error < Exception; end
 
-  class ExecutionError < Error; end
-
   class QueryBuildingError < Error; end
 
   class OperationNotPermittedError < Error; end

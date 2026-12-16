@@ -86,11 +86,6 @@ abstract class Lustra::Expression::Node
     self < other
   end
 
-  @[Deprecated("Use #between? instead.")]
-  def between(a, b)
-    between?(a, b)
-  end
-
   def -
     Node::Minus.new(self)
   end

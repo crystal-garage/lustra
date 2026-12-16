@@ -323,9 +323,13 @@ module MultipleConnectionsSpec
 
         begin
           parent = CounterParent.create!
-          CounterChild.create!(owner: parent)
+          child = CounterChild.create!(owner: parent)
 
           parent.reload.children_count.should eq(1)
+          new_parent = CounterParent.create!
+          child.update!(parent_id: new_parent.id)
+          parent.reload.children_count.should eq(0)
+          new_parent.reload.children_count.should eq(1)
         ensure
           drop_counter_tables
         end

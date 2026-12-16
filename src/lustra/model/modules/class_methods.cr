@@ -4,31 +4,32 @@ module Lustra::Model::ClassMethods
   macro included # When included into Model
     macro included # When included into final Model
       # :nodoc:
-      # Registry for counter caches pointing to this model
-      COUNTER_CACHES = {} of String => NamedTuple(counter_column: String, foreign_key: String)
+      # A child model can reference this parent through multiple foreign keys.
+      COUNTER_CACHES = {} of String => Set(Tuple(String, String?))
 
       # Register a counter cache for this model using model class
-      def self.register_counter_cache(association_model : Class, counter_column : String, foreign_key : String)
-        association_name = association_model.table.to_s
+      def self.register_counter_cache(association_model : Class, counter_column : String?, foreign_key : String)
+        counters = COUNTER_CACHES[association_model.name] ||= Set(Tuple(String, String?)).new
+        counters << {foreign_key, counter_column}
+      end
 
-        COUNTER_CACHES[association_name] = {
-          counter_column: counter_column,
-          foreign_key: foreign_key,
-        }
+      # :nodoc:
+      def self.__check_counter_connection!(child)
+        return if connection == child.connection
+
+        raise Lustra::SQL::OperationNotPermittedError.new(
+          "Counter cache requires #{self.name} (#{connection}) and #{child.name} (#{child.connection}) to use the same connection."
+        )
       end
 
       macro inherited #Polymorphism
         macro finished
-          __generate_relations__
-          __generate_columns__
-          __register_factory__
+          __generate_model__
         end
       end
 
       macro finished
-        __generate_relations__
-        __generate_columns__
-        __register_factory__
+        __generate_model__
       end
 
       # Return the table name configured for this model.
@@ -85,30 +86,42 @@ module Lustra::Model::ClassMethods
 
       class_property __pkey__ : String = "id"
 
-      # :doc:
-      # {{ @type }}::Collection
-      #
-      # This is the object managing a `SELECT` request.
-      # A new collection is created by calling `{{ @type }}.query`.
-      #
-      # Collections are mutable, and refining the SQL mutates the collection.
-      # You may want to copy the collection by calling `dup`
-      #
-      # See `Lustra::Model::CollectionBase`
-      class Collection < Lustra::Model::CollectionBase(\{{@type}}); end
+      # :nodoc:
+      # Resolve the collection element type after all subclasses are known.
+      macro __generate_model__
+        # :doc:
+        # {{ @type }}::Collection
+        #
+        # This is the object managing a `SELECT` request.
+        # A new collection is created by calling `{{ @type }}.query`.
+        #
+        # Collections are mutable, and refining the SQL mutates the collection.
+        # You may want to copy the collection by calling `dup`
+        #
+        # See `Lustra::Model::CollectionBase`
+        class Collection < Lustra::Model::CollectionBase(\\{{@type}})
+          include DefaultScope
+        end
+
+        # :nodoc:
+        def self.__build_query__(*, scoped : Bool)
+          query = Collection.new.use_connection(connection).from(full_table_name)
+          query.__apply_default_scope__ if scoped && query.responds_to?(:__apply_default_scope__)
+          \\{% if POLYMORPHISM_SETTINGS[:through] && !@type.abstract? %}
+            query.where { \\{{ POLYMORPHISM_SETTINGS[:through].id }} == self.name }
+          \\{% end %}
+          query
+        end
+
+        __generate_relations__
+        __generate_columns__
+        __register_factory__
+      end
 
       # Return a new query `SELECT * FROM [my_model_table]`. It can be refined after that.
       # Automatically applies default_scope if defined.
       def self.query
-        q = Collection.new.use_connection(connection).from(self.full_table_name)
-        # Apply default scope if the method exists
-        q.responds_to?(:__apply_default_scope__) ? q.__apply_default_scope__ : q
-      end
-
-      # :nodoc:
-      # Internal method used by Collection#unscoped to get a clean query.
-      def self.__unscoped_query__
-        Collection.new.use_connection(connection).from(self.full_table_name)
+        __build_query__(scoped: true)
       end
 
       # Return an empty, chainable collection (Rails-like `.none`).
@@ -282,38 +295,35 @@ module Lustra::Model::ClassMethods
       # Insert one row with one SQL statement.
       #
       # This bypasses model instantiation, validations, and callbacks.
+      # Supply timestamps in the row or use database defaults.
       # Returns the number of rows affected.
-      def self.insert(row : NamedTuple, unique_by = nil, record_timestamps = nil) : Int64
-        insert_all([row], unique_by: unique_by, record_timestamps: record_timestamps)
+      def self.insert(row : NamedTuple, unique_by = nil) : Int64
+        insert_all([row], unique_by: unique_by)
       end
 
       # Insert one row and return selected columns as a typed tuple.
-      def self.insert(row : NamedTuple, *, returning : T, unique_by = nil, record_timestamps = nil) forall T
-        insert_all(
-          [row],
-          returning: returning,
-          unique_by: unique_by,
-          record_timestamps: record_timestamps
-        ).first?
+      def self.insert(row : NamedTuple, *, returning : T, unique_by = nil) forall T
+        insert_all([row], returning: returning, unique_by: unique_by).first?
       end
 
       # Insert many rows with one SQL statement.
       #
       # This bypasses model instantiation, validations, and callbacks.
+      # Supply timestamps in each row or use database defaults.
       #
       # By default, duplicate rows are skipped by any unique index PostgreSQL
       # reports during `ON CONFLICT DO NOTHING`.
-      def self.insert_all(rows : Array(NamedTuple), unique_by = nil, record_timestamps = nil) : Int64
+      def self.insert_all(rows : Array(NamedTuple), unique_by = nil) : Int64
         return 0_i64 if rows.empty?
 
-        __insert_all_query(rows, unique_by, record_timestamps).execute_and_count(@@connection)
+        __insert_all_query(rows, unique_by).execute_and_count(@@connection)
       end
 
       # Insert many rows and return selected columns as typed tuples.
-      def self.insert_all(rows : Array(NamedTuple), *, returning : T, unique_by = nil, record_timestamps = nil) forall T
+      def self.insert_all(rows : Array(NamedTuple), *, returning : T, unique_by = nil) forall T
         return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
 
-        __insert_all_query(rows, unique_by, record_timestamps).execute_returning(returning, @@connection)
+        __insert_all_query(rows, unique_by).execute_returning(returning, @@connection)
       end
 
       # Insert or update a single row by conflict target.
@@ -322,108 +332,57 @@ module Lustra::Model::ClassMethods
       # Use `save` with an `on_conflict` block when lifecycle hooks are needed.
       #
       # Pass `Lustra::SQL.unsafe` to `on_duplicate` for a custom `SET` clause.
-      # Custom conflict updates cannot be combined with `update_only`.
+      # Use `update_only` with `on_duplicate: :update` only. Each selected column
+      # must be present in every input row. An explicit nil counts as a value.
       # Returns the number of rows affected.
-      def self.upsert(row : NamedTuple, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
-      end
-
-      # Insert or update one row and return selected columns as a typed tuple.
-      def self.upsert(row : NamedTuple, *, returning : T, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        upsert_all(
-          [row],
-          unique_by: unique_by,
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        ).first?
-      end
-
-      # Insert or update a single row by array conflict target.
-      def self.upsert(row : NamedTuple, unique_by : Array(Lustra::SQL::Symbolic), on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
-      end
-
-      # :ditto:
-      def self.upsert(row : NamedTuple, unique_by : Array(Lustra::SQL::Symbolic), *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        upsert_all(
-          [row],
-          unique_by: unique_by,
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        ).first?
-      end
-
-      # Insert or update a single row by composite conflict target.
+      #
+      # Pass a column name, an array or a tuple to `unique_by`. It defaults to the primary key.
       #
       # ```
       # Model.upsert({tenant_id: 1, slug: "intro", title: "Intro"}, unique_by: {:tenant_id, :slug})
       # ```
-      def self.upsert(row : NamedTuple, unique_by : Tuple, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        upsert_all([row], unique_by: unique_by, on_duplicate: on_duplicate, update_only: update_only)
+      def self.upsert(
+        row : NamedTuple,
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) : Int64
+        upsert_all([row], unique_by, on_duplicate, update_only)
       end
 
-      # :ditto:
-      def self.upsert(row : NamedTuple, unique_by : Tuple, *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        upsert_all(
-          [row],
-          unique_by: unique_by,
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        ).first?
+      # Return the selected columns as a typed tuple, or nil if the row was skipped.
+      def self.upsert(
+        row : NamedTuple,
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        *,
+        returning : T,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) forall T
+        upsert_all([row], unique_by, returning: returning, on_duplicate: on_duplicate, update_only: update_only).first?
       end
 
-      # Insert or update many rows by conflict target.
-      #
-      # Returns the number of rows affected.
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
+      # Insert or update many rows and return the number of rows affected.
+      def self.upsert_all(
+        rows : Array(NamedTuple),
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) : Int64
         return 0_i64 if rows.empty?
 
-        upsert_all(rows, unique_by: {unique_by}, on_duplicate: on_duplicate, update_only: update_only)
+        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_and_count(@@connection)
       end
 
       # Insert or update many rows and return selected columns as typed tuples.
-      def self.upsert_all(rows : Array(NamedTuple), *, returning : T, unique_by : Symbol | String = __pkey__, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
-
-        upsert_all(
-          rows,
-          unique_by: {unique_by},
-          on_duplicate: on_duplicate,
-          update_only: update_only,
-          returning: returning
-        )
-      end
-
-      # Insert or update many rows by array conflict target.
-      #
-      # Returns the number of rows affected.
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Array(Lustra::SQL::Symbolic), on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        return 0_i64 if rows.empty?
-
-        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_and_count(@@connection)
-      end
-
-      # :ditto:
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Array(Lustra::SQL::Symbolic), *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
-        return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
-
-        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_returning(returning, @@connection)
-      end
-
-      # Insert or update many rows by composite conflict target.
-      #
-      # Returns the number of rows affected.
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Tuple, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) : Int64
-        return 0_i64 if rows.empty?
-
-        __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_and_count(@@connection)
-      end
-
-      # :ditto:
-      def self.upsert_all(rows : Array(NamedTuple), unique_by : Tuple, *, returning : T, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update, update_only : Enumerable(Lustra::SQL::Symbolic)? = nil) forall T
+      def self.upsert_all(
+        rows : Array(NamedTuple),
+        unique_by : Lustra::SQL::Symbolic | Array(Lustra::SQL::Symbolic) | Tuple = __pkey__,
+        *,
+        returning : T,
+        on_duplicate : Lustra::Model::ClassMethods::OnDuplicate = :update,
+        update_only : Enumerable(Lustra::SQL::Symbolic)? = nil,
+      ) forall T
         return Lustra::SQL::Query::Returning.empty_result(returning) if rows.empty?
 
         __upsert_all_query(rows, unique_by, on_duplicate, update_only).execute_returning(returning, @@connection)
@@ -431,15 +390,42 @@ module Lustra::Model::ClassMethods
 
       private def self.__upsert_all_query(rows : Array(NamedTuple), unique_by, on_duplicate : Lustra::Model::ClassMethods::OnDuplicate, update_only)
         conflict_columns = __upsert_column_names(unique_by)
-        update_columns = __upsert_update_columns(rows.first.keys, conflict_columns, update_only)
+        if conflict_columns.empty? || conflict_columns.any?(&.blank?)
+          raise ArgumentError.new("unique_by requires a nonempty conflict target.")
+        end
+        if update_only && on_duplicate != :update
+          raise ArgumentError.new("update_only and conflict actions other than :update are mutually exclusive.")
+        end
 
-        query = Lustra::SQL.insert_into(self.full_table_name, rows.map { |row| build(row).to_h })
+        selected = __upsert_column_names(update_only || rows.first.keys)
+        insert_rows = rows.map do |row|
+          supplied = row.to_h.transform_keys { |key| __upsert_column_name(key.to_s) }
+          if supplied.size != row.size
+            raise ArgumentError.new("An upsert row cannot supply the same column twice.")
+          end
+          if update_only
+            selected.each do |column|
+              unless supplied.has_key?(column)
+                raise ArgumentError.new("Every upsert row must supply update_only column '#{column}'.")
+              end
+            end
+          end
+
+          values = new(supplied).to_h
+          supplied.each_key do |column|
+            raise ArgumentError.new("Unknown upsert column '#{column}'.") unless values.has_key?(column)
+          end
+          values
+        end
+
+        query = Lustra::SQL.insert_into(self.full_table_name, insert_rows)
           .on_conflict(__upsert_conflict_target(conflict_columns))
 
         case on_duplicate
         when :skip
           query.do_nothing
         when :update
+          update_columns = selected - conflict_columns
           if update_columns.empty?
             query.do_nothing
           else
@@ -451,8 +437,6 @@ module Lustra::Model::ClassMethods
             end
           end
         when Lustra::Expression::UnsafeSql
-          raise ArgumentError.new("on_duplicate and update_only are mutually exclusive.") if update_only
-
           query.do_update do |update|
             update.set(on_duplicate.to_sql)
           end
@@ -463,56 +447,34 @@ module Lustra::Model::ClassMethods
         query
       end
 
-      private def self.__upsert_column_names(unique_by : Array(Lustra::SQL::Symbolic)) : Array(String)
-        unique_by.map(&.to_s)
+      private def self.__upsert_column_names(column : Lustra::SQL::Symbolic) : Array(String)
+        [__upsert_column_name(column.to_s)]
       end
 
-      private def self.__upsert_column_names(unique_by : Tuple) : Array(String)
-        unique_by.to_a.map(&.to_s)
+      private def self.__upsert_column_names(columns) : Array(String)
+        names = [] of String
+        columns.each { |column| names << __upsert_column_name(column.to_s) }
+        names
+      end
+
+      private def self.__upsert_column_name(name : String) : String
+        \\{% for db_name, settings in COLUMNS %}
+          \\{% if settings[:crystal_variable_name].stringify != db_name %}
+            return \\{{ db_name }} if name == \\{{ settings[:crystal_variable_name].stringify }}
+          \\{% end %}
+        \\{% end %}
+        name
       end
 
       private def self.__upsert_conflict_target(columns : Array(String)) : String
         "(" + columns.join(", ") { |column| Lustra::SQL.escape(column) } + ")"
       end
 
-      private def self.__upsert_update_columns(row_columns, conflict_columns : Array(String), update_only) : Array(String)
-        selected_columns =
-          if update_only
-            update_only.map(&.to_s).to_a
-          else
-            row_columns.to_a.map(&.to_s)
-          end
-
-        selected_columns.reject { |column| conflict_columns.includes?(column) }
-      end
-
-      private def self.__insert_all_row_to_h(row : NamedTuple) : Hash(String, Lustra::SQL::InsertQuery::Inserable)
-        out = {} of String => Lustra::SQL::InsertQuery::Inserable
-        row.each do |key, value|
-          out[key.to_s] = value.as(Lustra::SQL::InsertQuery::Inserable)
-        end
-        out
-      end
-
-      private def self.__insert_all_query(rows : Array(NamedTuple), unique_by, record_timestamps)
-        raise ArgumentError.new("insert_all does not support record_timestamps yet.") if record_timestamps
-
-        insert_rows = rows.map { |row| __insert_all_row_to_h(row) }
-        __ensure_insert_all_rows_have_same_keys(insert_rows)
-
+      private def self.__insert_all_query(rows : Array(NamedTuple), unique_by)
         Lustra::SQL.insert_into(self.full_table_name)
-          .values(insert_rows)
+          .values(rows)
           .on_conflict(__insert_all_conflict_target(unique_by))
           .do_nothing
-      end
-
-      private def self.__ensure_insert_all_rows_have_same_keys(rows)
-        keys = rows.first.keys
-        rows.each do |row|
-          unless row.keys == keys
-            raise ArgumentError.new("All rows passed to insert_all must have the same keys.")
-          end
-        end
       end
 
       private def self.__insert_all_conflict_target(unique_by : Nil)
@@ -531,10 +493,6 @@ module Lustra::Model::ClassMethods
         __upsert_conflict_target(unique_by.to_a.map(&.to_s))
       end
 
-      def self.columns
-        @@columns
-      end
-
       # Reset counter cache columns to their correct values.
       # This is useful when counter caches become out of sync due to direct SQL operations.
       #
@@ -544,31 +502,35 @@ module Lustra::Model::ClassMethods
       # User.reset_counters(user.id, Post, Comment)
       # ```
       def self.reset_counters(id, *counter_models)
+        # Models can share a table and inherit the same counter association.
+        sources = Set(Tuple(String, String, String)).new
         counter_models.each do |counter_model|
-          association_name = counter_model.table.to_s
-
-          counter_info = COUNTER_CACHES[association_name]?
-
-          unless counter_info
+          unless counters = COUNTER_CACHES[counter_model.name]?
             raise "Counter cache for #{counter_model.name} not found for #{self.name}"
           end
+          __check_counter_connection!(counter_model)
 
-          # Count actual records using direct SQL query
-          actual_count = Lustra::SQL
+          counters.each do |foreign_key, counter_column|
+            column = counter_column || "#{counter_model.table}_count"
+            sources << {counter_model.full_table_name, foreign_key, column}
+          end
+        end
+
+        counts = Hash(String, Int64).new(0_i64)
+        sources.each do |table, foreign_key, column|
+          counts[column] += Lustra::SQL
             .select("COUNT(*)")
-            .from(association_name)
-            .where { raw(counter_info[:foreign_key]) == id }
+            .from(table)
+            .where { var(foreign_key) == id }
             .use_connection(@@connection)
             .scalar(Int64)
-
-          # Update counter column directly (bypassing callbacks)
-          update_counters(id, {counter_info[:counter_column] => actual_count})
         end
+        update_counters(id, counts) unless counts.empty?
       end
 
       private def self.update_counters(id, counters)
         # Direct SQL update, no callbacks
-        updates = {} of String => Lustra::SQL::UpdateQuery::Updatable
+        updates = {} of String => Lustra::SQL::WriteValue
         counters.each { |column, value| updates[column.to_s] = value }
         Lustra::SQL.update(full_table_name)
           .set(updates)

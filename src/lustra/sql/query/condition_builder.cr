@@ -24,7 +24,7 @@ module Lustra::SQL::Query::ConditionBuilder
     if clauses.size == 1 &&
        (current = clauses.first).is_a?(Lustra::Expression::Node::NodeArray) &&
        current.link == "OR"
-      current.expression << node
+      clauses[0] = Lustra::Expression::Node::NodeArray.new(current.expression + [node], "OR")
     else
       old_clause =
         if clauses.size == 1

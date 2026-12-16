@@ -7,7 +7,6 @@ module Lustra::Model::Relations::BelongsToMacro
     nilable,
     foreign_key,
     primary,
-    no_cache,
     foreign_key_type,
     touch,
     counter_cache,
@@ -51,15 +50,6 @@ module Lustra::Model::Relations::BelongsToMacro
           end
         end
       end
-    end
-
-    def invalidate_caching
-      previous_def
-
-      @_cached_{{ method_name }} = nil
-      @_bt_pending_{{ method_name }} = false
-
-      self
     end
 
     # The method {{ method_name }} is a `belongs_to` relation to {{ relation_type }}
@@ -212,11 +202,9 @@ module Lustra::Model::Relations::BelongsToMacro
       # :nodoc:
       # touch the parent model's timestamp column
       def _bt_touch_{{ method_name }}
+        parent = self.{{ method_name }}
         {% if nilable %}
-          parent = {{ method_name }}
           return if parent.nil?
-        {% else %}
-          parent = {{ method_name }}
         {% end %}
 
         {% if touch == true %}
@@ -235,15 +223,49 @@ module Lustra::Model::Relations::BelongsToMacro
     {% if counter_cache %}
       # :nodoc:
       # Execute atomic counter cache update
-      def _bt_update_parent_counter_cache_{{ method_name }}(delta : Int32, touch_parent = false)
+      def _bt_increment_parent_counter_cache_{{ method_name }}(touch_parent = false)
+        parent = self.{{ method_name }}
         {% if nilable %}
-          parent = {{ method_name }}
-
           return if parent.nil?
-        {% else %}
-          parent = {{ method_name }}
         {% end %}
 
+        _bt_adjust_counter_{{ method_name }}(parent.class, parent.__pkey__, 1, touch_parent)
+        parent.reload if touch_parent
+      end
+
+      private def update_with_counter_cache(columns)
+        key = {{ foreign_key.id.stringify }}
+        return previous_def unless columns.has_key?(key)
+
+        # A partial or stale model may not know the current parent. Lock the
+        # child until the write and both counter changes have finished.
+        row =
+          Lustra::SQL
+            .select(Lustra::SQL.escape(key))
+            .from(self.class.full_table_name)
+            .where { var(self.class.__pkey__) == __pkey__ }
+            .use_connection(self.class.connection)
+            .with_lock
+            .fetch_first
+
+        return 0_i64 unless row
+
+        old_id = row[key]
+        new_id = self.{{ foreign_key.id }}
+
+        affected = previous_def
+
+        return affected if affected.zero? || old_id == new_id
+
+        # Opposite moves must acquire parent locks in the same order.
+        [{old_id, -1}, {new_id, 1}].sort_by! { |id, _| id.to_s }.each do |id, delta|
+          _bt_adjust_counter_{{ method_name }}({{ relation_type }}, id, delta) unless id.nil?
+        end
+
+        affected
+      end
+
+      private def _bt_adjust_counter_{{ method_name }}(parent_class, parent_id, delta, touch_parent = false)
         {% if counter_cache == true %}
           counter_column_name = "#{self.class.table}_count"
         {% else %}
@@ -253,63 +275,55 @@ module Lustra::Model::Relations::BelongsToMacro
         escaped_column = Lustra::SQL.escape(counter_column_name)
         operator = delta < 0 ? "-" : "+"
         amount = delta.abs
-        updates = {} of String => Lustra::SQL::UpdateQuery::Updatable
+        updates = {} of String => Lustra::SQL::WriteValue
         updates[counter_column_name] = Lustra::SQL.unsafe("#{escaped_column} #{operator} #{amount}")
         updates["updated_at"] = Time.local if touch_parent
 
         Lustra::SQL
-          .update(parent.class.full_table_name)
+          .update(parent_class.full_table_name)
           .set(updates)
-          .where { raw(parent.class.__pkey__) == parent.__pkey__ }
-          .execute(parent.class.connection)
-
-        parent.reload if touch_parent
+          .where { var(parent_class.__pkey__) == parent_id }
+          .execute(parent_class.connection)
       end
-
-      # Register counter cache information with the parent class at runtime.
-      # Add initialization code to register counter cache when the class is loaded.
-      {% if counter_cache == true %}
-        # generate code that interpolates Model.table at runtime
-        {{ relation_type }}.register_counter_cache(
-          {{ self_type }},
-          "#{ {{ self_type }}.table }_count",
-          {{ foreign_key.id.stringify }}
-        )
-      {% else %}
-        {{ relation_type }}.register_counter_cache(
-          {{ self_type }},
-          {{ counter_cache.id.stringify }},
-          {{ foreign_key.id.stringify }}
-        )
-      {% end %}
-
     {% end %}
 
     __on_init__ do
-      {{ self_type }}.before(:validate) do |mdl|
-        mdl.as(self)._bt_save_{{ method_name }}
-      end
+      {% if counter_cache %}
+        {{ relation_type }}.register_counter_cache(
+          {{ self_type }},
+          {{ counter_cache == true ? nil : counter_cache.id.stringify }},
+          {{ foreign_key.id.stringify }}
+        )
+      {% end %}
 
-      {% if touch %}
-        {% unless touch == true && counter_cache %}
-          {{ self_type }}.after(:create) do |mdl|
-            mdl.as(self)._bt_touch_{{ method_name }}
-          end
-        {% end %}
-        {{ self_type }}.after(:update) do |mdl|
-          mdl.as(self)._bt_touch_{{ method_name }}
+      # The inherited validation callback calls the subclass's association save method.
+      {% parent = self_type.resolve.superclass %}
+      {% unless parent < Lustra::Model && parent.constant(:RELATIONS).has_key?(method_name.id) %}
+        {{ self_type }}.before(:validate) do |mdl|
+          mdl.as(self)._bt_save_{{ method_name }}
         end
       {% end %}
 
-      {% if counter_cache %}
+      # Every model generates its effective associations. Skip ancestor callbacks
+      # because a subclass can change or disable counter_cache and touch.
+      {% if counter_cache || touch %}
         {{ self_type }}.after(:create) do |mdl|
-          mdl.as(self)._bt_update_parent_counter_cache_{{ method_name }}(
-            1,
-            touch_parent: {{ touch == true }}
-          )
+          next unless mdl.class == self
+
+          {% if counter_cache %}
+            mdl.as(self)._bt_increment_parent_counter_cache_{{ method_name }}(
+              touch_parent: {{ touch == true }}
+            )
+          {% end %}
+          {% if touch && (!counter_cache || touch != true) %}
+            mdl.as(self)._bt_touch_{{ method_name }}
+          {% end %}
         end
-        {{ self_type }}.after(:destroy) do |mdl|
-          mdl.as(self)._bt_update_parent_counter_cache_{{ method_name }}(-1)
+      {% end %}
+
+      {% if touch %}
+        {{ self_type }}.after(:update) do |mdl|
+          mdl.as(self)._bt_touch_{{ method_name }} if mdl.class == self
         end
       {% end %}
     end
@@ -321,12 +335,10 @@ module Lustra::Model::Relations::BelongsToMacro
         def with_{{ method_name }}(fetch_columns = false) : self
           before_eager_load do |query|
             collection = query.as(typeof(self))
-            base_query = collection.dup
-
             collection.cache.active "{{ method_name }}"
 
             {% for target_type in polymorphic_types %}
-              sub_query = collection.key_subquery("{{ foreign_key.id }}", base_query.dup)
+              sub_query = collection.polymorphic_key_subquery("{{ foreign_key.id }}", {{ type_key }}, {{ target_type }}.name)
 
               {{ target_type }}.query
                 .where { raw("#{{{ target_type }}.table}.#{{{ target_type }}.__pkey__}").in?(sub_query) }
@@ -344,11 +356,11 @@ module Lustra::Model::Relations::BelongsToMacro
         def with_{{ method_name }}(fetch_columns = false, &block : {{ relation_type }}::Collection ->) : self
           before_eager_load do |query|
             collection = query.as(typeof(self))
-            source_query = collection.dup
             {% if polymorphic_type %}
-              source_query.where { raw({{ fixed_type_key }}) == {{ polymorphic_type }} }
+              sub_query = collection.polymorphic_key_subquery("{{ foreign_key.id }}", {{ fixed_type_key }}, {{ polymorphic_type }})
+            {% else %}
+              sub_query = collection.key_subquery("{{ foreign_key.id }}")
             {% end %}
-            sub_query = collection.key_subquery("{{ foreign_key.id }}", source_query)
 
             cached_qry = {{ relation_type }}.query.where { raw("#{{{ relation_type }}.table}.#{{{ relation_type }}.__pkey__}").in?(sub_query) }
 

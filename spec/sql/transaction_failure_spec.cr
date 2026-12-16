@@ -16,19 +16,47 @@ module TransactionFailureSpec
   end
 end
 
-module Lustra::SQL
-  def execute(connection_name : String, sql)
+module Lustra::SQL::Logger
+  def log_query(sql, &)
     if statement = TransactionFailureSpec::FAILURES[Fiber.current]?
       if sql.to_s.starts_with?(statement)
         TransactionFailureSpec::FAILURES.delete(Fiber.current)
         raise TransactionFailureSpec::InjectedFailure.new("injected #{statement} failure")
       end
     end
-    previous_def
+    previous_def(sql) { yield }
   end
 end
 
 describe "Transaction failure boundaries" do
+  it "raises and discards callbacks when PostgreSQL rolls back at COMMIT" do
+    Lustra::SQL::ConnectionPool.with_connection("default") do |connection|
+      Lustra::SQL.execute("CREATE TEMP TABLE aborted_commit_spec (id integer)")
+      callback_calls = 0
+
+      expect_raises(Lustra::SQL::Error, "PostgreSQL rolled back the transaction instead of committing") do
+        Lustra::SQL.transaction do
+          Lustra::SQL.execute("INSERT INTO aborted_commit_spec VALUES (1)")
+          Lustra::SQL.after_commit { callback_calls += 1 }
+
+          begin
+            Lustra::SQL.execute("SELECT 1 / 0")
+          rescue Lustra::SQL::Error
+            # The server transaction remains aborted after the caller catches the error.
+          end
+        end
+      end
+
+      callback_calls.should eq(0)
+      connection._in_transaction?.should be_false
+      connection.query_one("SELECT count(*) FROM aborted_commit_spec", as: Int64).should eq(0)
+      Lustra::SQL.transaction { Lustra::SQL.after_commit { callback_calls += 1 } }
+      callback_calls.should eq(1)
+    ensure
+      Lustra::SQL.execute("DROP TABLE IF EXISTS pg_temp.aborted_commit_spec")
+    end
+  end
+
   it "clears transaction state when BEGIN fails before the body runs" do
     Lustra::SQL::ConnectionPool.with_connection("default") do |connection|
       body_calls = 0
