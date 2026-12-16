@@ -22,7 +22,7 @@ module Lustra::Model::Factory
           {% if T.abstract? %}
             raise "Cannot instantiate #{@type_field} because it is abstract class"
           {% else %}
-            T.new(v, h, cache, persisted, fetch_columns).as(Lustra::Model)
+            T.new(h, cache, persisted, fetch_columns).as(Lustra::Model)
           {% end %}
         else
           Lustra::Model::Factory.build(v, h, cache, persisted, fetch_columns).as(Lustra::Model)

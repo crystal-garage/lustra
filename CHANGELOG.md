@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The polymorphic factory now passes the row to the correct constructor when loading a concrete base record.
 - JSON deserialization now reads mapped database keys such as `OwnerKey` and assigns values to the corresponding model attributes.
 - `any?` and `empty?` now preserve selected columns when checking for rows, so an offset after `DISTINCT` returns the correct result.
 - Subclasses now include inherited columns in `changed?`, `changed` and `changes`. Successful saves clear the change flags on inherited columns.
