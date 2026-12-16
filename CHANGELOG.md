@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Subclasses with inherited `belongs_to` associations now compile when reloading records or clearing cached parents.
 - Concrete polymorphic models now support subclasses in collection queries and association callbacks. The factory also loads concrete base records with the correct constructor.
 - JSON deserialization now reads mapped database keys such as `OwnerKey` and assigns values to the corresponding model attributes.
 - `any?` and `empty?` now preserve selected columns when checking for rows, so an offset after `DISTINCT` returns the correct result.

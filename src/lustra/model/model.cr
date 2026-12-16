@@ -84,13 +84,6 @@ module Lustra::Model
       !built_associations.empty?
     end
 
-    # Force to clean-up the caches for the relations
-    # connected to this model.
-    def invalidate_caching : self
-      @cache = nil
-      self
-    end
-
     # :nodoc:
     # This is a tricky method that is overridden by inherited models.
     #

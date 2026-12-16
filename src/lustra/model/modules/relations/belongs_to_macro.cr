@@ -52,15 +52,6 @@ module Lustra::Model::Relations::BelongsToMacro
       end
     end
 
-    def invalidate_caching
-      previous_def
-
-      @_cached_{{ method_name }} = nil
-      @_bt_pending_{{ method_name }} = false
-
-      self
-    end
-
     # The method {{ method_name }} is a `belongs_to` relation to {{ relation_type }}
     def {{ method_name }} : {{ relation_type_nilable }}
       _bt_check_cached_{{ method_name }}
