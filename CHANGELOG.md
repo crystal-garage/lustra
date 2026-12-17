@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use crystal-db's `master` branch through a root dependency override to preserve the original connection failure in `DB::PoolRetryAttemptsExceeded#cause`. Applications need the same override until a compatible release is available.
 - Use `Lustra::SQL::WriteValue` in place of `InsertQuery::Inserable` and `UpdateQuery::Updatable` for inserts and updates.
 - `with_savepoint` now requires named arguments. Use `connection_name: "secondary"` to select a connection or `sp_name: :inner` to name a savepoint. Calls without arguments still work.
 - The minimum supported Crystal version is 1.21.0. The `pg` dependency now tracks the `crystal-pg` master branch.
