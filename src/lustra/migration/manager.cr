@@ -58,33 +58,28 @@ class Lustra::Migration::Manager
     end
   end
 
-  # Compute the wanted version. if the number is negative, try to get
-  # the version starting by the end.
-  private def compute_version(version, list_of_migrations)
-    # Apply negative version
-    return version if version >= 0
+  private def rollback_target(version)
+    raise no_migration_yet(version) if @migrations_up.empty?
 
-    raise no_migration_yet(version) if current_version.nil?
-
-    list_of_migrations.size + version <= 0 ? 0 : list_of_migrations[version - 1].uid
+    remaining = @migrations_up.size + version
+    remaining > 0 ? @migrations_up.to_a.sort![remaining - 1] : 0_i64
   end
 
+  # A negative version rolls back that many applied migrations without
+  # filling gaps in the migration history.
   def apply_to(version, direction = :both)
     ensure_ready
 
     list_of_migrations = @migrations.sort { |a, b| a.uid <=> b.uid }
-
-    version = compute_version(version, list_of_migrations)
-
     operations = [] of {Int64, Migration::Direction}
 
-    # We migrate to a specific point; we apply all migrations
-    # not yet done to this point
-    # Apply migrations until the requested version...
-    uid_to_apply = list_of_migrations.map(&.uid).reject(&.>(version)) - @migrations_up.to_a
-
-    uid_to_apply.each do |uid|
-      operations << {uid, Migration::Direction::Up}
+    if version < 0
+      version = rollback_target(version)
+    else
+      uid_to_apply = list_of_migrations.map(&.uid).reject(&.>(version)) - @migrations_up.to_a
+      uid_to_apply.each do |uid|
+        operations << {uid, Migration::Direction::Up}
+      end
     end
 
     # Then revert migrations from the requested version to the current version.

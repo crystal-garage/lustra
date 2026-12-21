@@ -80,6 +80,43 @@ module MigrationSpec
     end
   end
 
+  describe "Migration::Manager#apply_to" do
+    it "rejects a negative version when no migrations are applied" do
+      temporary do
+        manager = Lustra::Migration::Manager.instance.reinit!
+        expect_raises(Exception, Lustra::ErrorMessages.no_migration_yet(-1)) { manager.apply_to(-1) }
+      end
+    end
+
+    it "counts negative versions from applied migrations even when newer migrations are pending" do
+      temporary do
+        manager = Lustra::Migration::Manager.instance.reinit!
+        manager.up(1_i64)
+        manager.up(2_i64)
+
+        manager.apply_to(-1)
+        manager.refresh
+        manager.migrations_up.to_a.should eq([1_i64])
+
+        manager.apply_to(-2, direction: :down)
+        manager.refresh
+        manager.migrations_up.should be_empty
+      end
+    end
+
+    it "skips gaps in the applied migration IDs when resolving a negative version" do
+      temporary do
+        manager = Lustra::Migration::Manager.instance.reinit!
+        manager.up(1_i64)
+        manager.up(12_345_i64)
+
+        manager.apply_to(-1_i64)
+        manager.refresh
+        manager.migrations_up.to_a.should eq([1_i64])
+      end
+    end
+  end
+
   describe Lustra::CLI::Migration::Rollback do
     it "does nothing when no migrations are applied" do
       temporary do
