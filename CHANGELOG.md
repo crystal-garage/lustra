@@ -12,11 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Bytes` model columns support PostgreSQL `bytea`, nullable values, binary predicates, and Base64 JSON input and output.
 - `PG::Range` model columns support integer, numeric, and timestamp ranges. They accept Crystal ranges and PostgreSQL range strings and preserve empty ranges, unbounded ends, and bound inclusivity.
 - `JSON::Any` model columns accept JSON-serializable Crystal collections such as hashes, arrays, and named tuples.
-- `Model.insert`, `insert_all`, `upsert`, and `upsert_all` support affected-row counts and typed `RETURNING` results. Inserts can skip duplicates. Upserts support updating, skipping, or supplying a custom conflict update with `Lustra::SQL.unsafe`.
+- `Model.insert`, `insert_all`, `upsert`, and `upsert_all` support affected-row counts and typed `RETURNING` results. All four methods bypass model validations and callbacks. Supply timestamps explicitly or use database defaults.
+- `insert` and `insert_all` skip duplicates by default. On conflict, `upsert` and `upsert_all` can update the existing row, skip it, or apply a custom update with `Lustra::SQL.unsafe`.
 - `Collection#update_all` and `Collection#delete_all` accept typed PostgreSQL `RETURNING` projections.
 - Associations support polymorphic `has_many ..., as:`, union targets in `belongs_to ..., polymorphic: true`, and concrete aliases with `polymorphic_type:`. Polymorphic associations support eager loading.
-- Queries can filter by association presence with `where.associated` and `where.missing`, and select related record counts with `with_count`.
-- Added typed `Collection#sum`, the `Model#modified?` persistence check, and the `after?` and `before?` expression predicates.
+- Queries can filter by association presence with `where.associated` and `where.missing`, and select related record counts with `with_count`. For polymorphic `belongs_to` associations, these methods require a concrete alias declared with `polymorphic_type:`.
+- Added `Model#modified?`, which returns `true` for new records and records with unsaved changes.
+- Added typed `Collection#sum` and the `after?` and `before?` expression predicates.
 
 ### Changed
 
@@ -45,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed the ignored `no_cache` option from all associations and the ignored `autosave`, `polymorphic` and `foreign_key_type` options from `has_one`. Pass all options to `belongs_to` and `has_many` by name.
 - Removed `rollback(to)`. Use `rollback` for the innermost savepoint or `rollback_transaction` for the entire transaction.
 - Removed the expression method `between`. Use `between?` instead.
+- Removed `Lustra::Expression::Node::NotBetween`. Use `not(column.between?(a, b))` instead.
+- Removed the unused `Lustra::CLI::Generator` registration API, including `.add`, `.[]`, `.[]?` and `.generators`.
 - Removed the unused `Lustra::SQL::ExecutionError` class.
 - Removed the deprecated condition-based `Collection#find` and `Collection#find!` overloads. Use `find_by` and `find_by!` for conditions. Primary-key lookup still uses `find` and `find!`.
 
@@ -81,7 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a model write affects no rows, `save`, `delete` and `destroy` return `false` and preserve pending changes. `save!` raises `Lustra::Model::InvalidError`. Direct column updates raise `Lustra::SQL::RecordNotFoundError`.
 - `Model.import` now returns an empty array for an empty batch without inserting a row or calling the conflict handler.
 - Successful model saves now run `after(:save)` once. If the callback raises, the model retains its pending changes for a retry.
-- `Collection#update_all` and `Collection#delete_all` now respect joins, limits and offsets. Low-level `to_update` and `to_delete` conversions on SQL queries reject these clauses with `Lustra::SQL::QueryBuildingError`.
+- `Collection#update_all` and `Collection#delete_all` now respect joins, limits and offsets when the query targets the model's own table and the model has a single primary key. Low-level `to_update` and `to_delete` conversions on SQL queries reject these clauses with `Lustra::SQL::QueryBuildingError`.
+- Bulk updates and deletes require a single unaliased target table. Queries with `DISTINCT`, `GROUP BY`, `HAVING`, `WITH`, `WINDOW` or locking clauses now raise `Lustra::SQL::QueryBuildingError`.
 - Named connections are honored by model queries and callbacks, transactions and savepoints, table locks, inserts, cursor reads, bulk writes, aggregates, existence checks, and counters. Imports and association queries use the models' configured schemas. Lazy and eager loading of `has_many through:` associations also use the join model's schema.
 - Concurrent fibers retain their own checked-out connections and transaction callbacks. Reinitializing a pool closes its idle predecessor and rejects replacement while connections are in use or being acquired. Connection retries cover checkout only, so connection loss cannot replay transaction bodies or writes.
 - Failed transaction setup clears the local transaction state. `after_commit` runs only after PostgreSQL confirms the commit, and a server-side rollback at commit time raises `Lustra::SQL::Error`. Rolling back to a savepoint discards callbacks registered for the reverted work.
