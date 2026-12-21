@@ -255,7 +255,8 @@ module MigrationSpec
         view.query "SELECT 4 AS value"
       end
 
-      expect_raises(Lustra::SQL::Error, /ALTER TABLE/) { manager.apply_all }
+      error = expect_raises(Lustra::SQL::Error) { manager.apply_all }
+      error.cause.as(PQ::PQError).field_message(:code).should eq("42P01") # undefined_table
 
       Lustra::SQL.select("value").from("migration_original").scalar(Int32).should eq(1)
       Lustra::SQL.select("value").from("migration_secondary").use_connection("secondary").scalar(Int32).should eq(2)
