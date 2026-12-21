@@ -10,6 +10,17 @@ module MigrationSpec
     end
   end
 
+  class RecordingMigration < MigrationByFile
+    getter uid : Int64
+
+    def initialize(@uid : Int64, @steps : Array(String))
+    end
+
+    def change(dir)
+      @steps << "#{dir.up? ? "up" : "down"} #{uid}"
+    end
+  end
+
   class Migration1
     include Lustra::Migration
 
@@ -81,6 +92,40 @@ module MigrationSpec
   end
 
   describe "Migration::Manager#apply_to" do
+    it "applies missing migrations in ascending order before reverting newer ones in descending order" do
+      temporary do
+        manager = TestManager.new
+        steps = [] of String
+        [4_i64, 1_i64, 3_i64, 2_i64].each { |uid| manager.add(RecordingMigration.new(uid, steps)) }
+        manager.up(3_i64)
+        manager.up(4_i64)
+        steps.clear
+
+        manager.apply_to(2)
+
+        steps.should eq(["up 1", "up 2", "down 4", "down 3"])
+        manager.refresh
+        manager.migrations_up.should eq(Set{1_i64, 2_i64})
+      end
+    end
+
+    it "limits mixed migrations to the requested direction" do
+      temporary do
+        manager = TestManager.new
+        manager.add(Migration1.new)
+        manager.add(Migration2.new)
+        manager.add(MigrationByFile.new)
+        manager.up(12_345_i64)
+
+        manager.apply_to(1, direction: :up)
+        manager.migrations_up.should eq(Set{1_i64, 12_345_i64})
+
+        manager.apply_to(2, direction: :down)
+        manager.refresh
+        manager.migrations_up.should eq(Set{1_i64})
+      end
+    end
+
     it "rejects a negative version when no migrations are applied" do
       temporary do
         manager = Lustra::Migration::Manager.instance.reinit!

@@ -70,44 +70,17 @@ class Lustra::Migration::Manager
   def apply_to(version, direction = :both)
     ensure_ready
 
-    list_of_migrations = @migrations.sort { |a, b| a.uid <=> b.uid }
+    target = version < 0 ? rollback_target(version) : version
+    upgrades, downgrades = @migrations.map(&.uid).partition { |uid| uid <= target }
+    upgrades.reject! { |uid| @migrations_up.includes?(uid) }
+    downgrades.select! { |uid| @migrations_up.includes?(uid) }
+
     operations = [] of {Int64, Migration::Direction}
-
-    if version < 0
-      version = rollback_target(version)
-    else
-      uid_to_apply = list_of_migrations.map(&.uid).reject(&.>(version)) - @migrations_up.to_a
-      uid_to_apply.each do |uid|
-        operations << {uid, Migration::Direction::Up}
-      end
+    if version >= 0 && (direction == :both || direction == :up)
+      upgrades.sort!.each { |uid| operations << {uid, Migration::Direction::Up} }
     end
-
-    # Then revert migrations from the requested version to the current version.
-    uid_to_apply = list_of_migrations.map(&.uid).select(&.>(version)) & @migrations_up.to_a
-
-    uid_to_apply.each do |uid|
-      operations << {uid, Migration::Direction::Down}
-    end
-
-    # We sort
-    # 1/ From DOWN to UP until `version` we apply UP migration
-    # 2/ Then from UP TO DOWN until `version` we apply DOWN migration
-    operations.sort! do |a, b|
-      if a[1].up?
-        if b[1].down?
-          1 # up first
-        else
-          # Order: a <=> b
-          a[0] <=> b[0]
-        end
-      else # a is down migration
-        if b[1].down?
-          # Order: b <=> a
-          b[0] <=> a[0]
-        else
-          0 # b is preferred on a
-        end
-      end
+    if direction == :both || direction == :down
+      downgrades.sort!.reverse_each { |uid| operations << {uid, Migration::Direction::Down} }
     end
 
     if operations.empty?
@@ -121,13 +94,7 @@ class Lustra::Migration::Manager
     end
 
     operations.each do |(uid, d)|
-      if direction == :both || direction == :up
-        d.up { up(uid) }
-      end
-
-      if direction == :both || direction == :down
-        d.down { down(uid) }
-      end
+      d.up? ? up(uid) : down(uid)
     end
   end
 
