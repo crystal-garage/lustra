@@ -8,6 +8,10 @@
 # `Lustra::Migration::Manager#apply_all` drops registered views before applying
 # migrations and recreates them afterward. Dependencies are created first and
 # dropped last. Cyclic dependencies raise `ArgumentError`.
+# With registered views, the migration batch runs in a transaction on the
+# default connection. Each named view connection has its own transaction.
+# An error during migration or view recreation rolls back the work on each
+# connection. Commits across connections are independent.
 #
 # ## Register views
 #
@@ -155,6 +159,14 @@ class Lustra::View
     raise "View `#{view.name}` need to have a query body" if view.query == ""
 
     @@views[view.name] = view
+  end
+
+  # :nodoc:
+  def self.migration_connections
+    connections = [] of String
+    connections << "default" unless @@views.empty?
+    @@views.each_value { |view| connections << view.connection }
+    connections.uniq!
   end
 
   # Create (`:create`) or drop (`:drop`) all registered views in dependency order.

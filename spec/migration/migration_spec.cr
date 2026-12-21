@@ -162,6 +162,51 @@ module MigrationSpec
       end
     end
 
+    it "keeps existing views on both connections when a migration fails" do
+      manager = TestManager.new
+      manager.add(Migration2.new) # The table from Migration1 is missing.
+      Lustra::SQL.execute("CREATE VIEW migration_original AS SELECT 1 AS value")
+      Lustra::SQL.execute("secondary", "CREATE VIEW migration_secondary AS SELECT 2 AS value")
+      Lustra::View.register(:migration_original) { |view| view.query "SELECT 3 AS value" }
+      Lustra::View.register(:migration_secondary) do |view|
+        view.connection "secondary"
+        view.query "SELECT 4 AS value"
+      end
+
+      expect_raises(Lustra::SQL::Error, /ALTER TABLE/) { manager.apply_all }
+
+      Lustra::SQL.select("value").from("migration_original").scalar(Int32).should eq(1)
+      Lustra::SQL.select("value").from("migration_secondary").use_connection("secondary").scalar(Int32).should eq(2)
+    ensure
+      Lustra::View.clear
+      Lustra::SQL.execute("DROP VIEW IF EXISTS migration_original")
+      Lustra::SQL.execute("secondary", "DROP VIEW IF EXISTS migration_secondary")
+    end
+
+    it "restores the original view and migration state if recreation fails inside a transaction" do
+      manager = TestManager.new
+      manager.add(Migration1.new)
+      temporary do
+        Lustra::SQL.execute("CREATE VIEW migration_original AS SELECT 1 AS value")
+        Lustra::View.register(:migration_original) { |view| view.query "SELECT * FROM missing_source" }
+
+        expect_raises(Lustra::SQL::Error, /missing_source/) { manager.apply_all }
+
+        manager.migrations_up.should be_empty
+        manager.refresh
+        manager.migrations_up.should be_empty
+        Lustra::SQL.select("value").from("migration_original").scalar(Int32).should eq(1)
+
+        Lustra::View.register(:migration_original) { |view| view.query "SELECT 2 AS value" }
+        manager.apply_all
+        manager.migrations_up.to_a.should eq([1_i64])
+        Lustra::SQL.select("value").from("migration_original").scalar(Int32).should eq(2)
+      end
+      manager.migrations_up.should be_empty
+    ensure
+      Lustra::View.clear
+    end
+
     it "run migrations apply_all multiple times" do
       temporary do
         Lustra::Migration::Manager.instance.reinit!

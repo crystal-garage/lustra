@@ -104,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bulk inserts align values by column name and reject mismatched rows. The zero-argument insert builder supports fluent `into` and valid default inserts. Block-based conflict predicates retain explicit index targets.
 - SQL expressions render nonfinite floats and nested negation correctly. JSONB key operators handle empty arrays, and empty `in_order_of` lists preserve the existing order.
 - View recreation drops dependents first, detects dependency cycles, and honors schema names. Materialized view creation and deletion generate valid SQL.
+- With registered views, `Migration::Manager#apply_all` now runs pending migrations as one transaction. If a migration or view recreation fails, Lustra restores the original views and migration history. Named connections commit independently.
 
 ## [v0.18.3] - 2026-06-11
 

@@ -140,8 +140,40 @@ class Lustra::Migration::Manager
   def apply_all
     ensure_ready
 
-    Lustra::View.apply(:drop)
+    connections = Lustra::View.migration_connections
+    return apply_pending if connections.empty?
 
+    # Commit the migration connection first so a failed migration commit
+    # still rolls back the named connections' view changes.
+    apply_with_views(connections)
+  end
+
+  private def apply_with_views(connections : Array(String)) : Nil
+    if connection = connections.pop?
+      completed = false
+      Lustra::SQL.with_savepoint(connection_name: connection) do
+        apply_with_views(connections)
+        completed = true
+      end
+      # An explicit rollback must also abort the other connections.
+      raise Lustra::SQL::Error.new("Migration batch rolled back") unless completed
+      return
+    end
+
+    Lustra::SQL::ConnectionPool.with_connection("default") do |cnx|
+      previous = @migrations_up.dup
+      cnx._save_rollbacks << -> {
+        @migrations_up.clear.concat(previous)
+        nil
+      }
+    end
+
+    Lustra::View.apply(:drop)
+    apply_pending
+    Lustra::View.apply(:create)
+  end
+
+  private def apply_pending
     list_of_migrations = @migrations.sort { |a, b| a.uid <=> b.uid }
     list_of_migrations.reject! { |x| @migrations_up.includes?(x.uid) }
 
@@ -149,8 +181,6 @@ class Lustra::Migration::Manager
       migration.apply
       @migrations_up.add(migration.uid)
     end
-
-    Lustra::View.apply(:create)
   end
 
   # Return `true` if the migration has been committed (already applied to the database).
