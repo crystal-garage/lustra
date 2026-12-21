@@ -40,6 +40,7 @@ class Lustra::Migration::Manager
 
   # :nodoc:
   def add(x : Lustra::Migration)
+    @loaded = false
     @migrations << x
   end
 
@@ -162,6 +163,8 @@ class Lustra::Migration::Manager
   # to save the migrations.
   def ensure_ready
     unless @loaded
+      ensure_unicity!
+
       Lustra::SQL.execute <<-SQL
         CREATE TABLE IF NOT EXISTS __lustra_metadatas ( metatype text NOT NULL, value text NOT NULL );
         SQL
@@ -171,7 +174,6 @@ class Lustra::Migration::Manager
         SQL
 
       load_existing_migrations
-      ensure_unicity!
 
       @loaded = true
     end
@@ -190,11 +192,8 @@ class Lustra::Migration::Manager
 
   # :nodoc:
   private def ensure_unicity!
-    unless @migrations.empty?
-      all_migrations = @migrations.map(&.uid)
-      r = all_migrations - all_migrations.uniq
-      raise migration_not_unique(r) unless r.empty?
-    end
+    duplicates = @migrations.tally_by(&.uid).select { |_, count| count > 1 }.keys
+    raise migration_not_unique(duplicates) unless duplicates.empty?
   end
 
   # Fetch all the migrations already activated on the database.

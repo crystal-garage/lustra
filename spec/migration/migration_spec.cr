@@ -4,6 +4,12 @@ require "./12345_migration_by_file"
 module MigrationSpec
   extend self
 
+  class TestManager < Lustra::Migration::Manager
+    def initialize
+      super
+    end
+  end
+
   class Migration1
     include Lustra::Migration
 
@@ -75,6 +81,32 @@ module MigrationSpec
   end
 
   describe "Migration" do
+    it "reports each duplicate migration UID once and excludes unique UIDs" do
+      temporary do
+        manager = TestManager.new
+        3.times { manager.add(Migration1.new) }
+        2.times { manager.add(Migration2.new) }
+        manager.add(MigrationByFile.new)
+
+        expect_raises(Exception, Lustra::ErrorMessages.migration_not_unique([1_i64, 2_i64])) do
+          manager.ensure_ready
+        end
+      end
+    end
+
+    it "checks for duplicate UIDs when a migration is added after initialization" do
+      temporary do
+        manager = TestManager.new
+        manager.add(Migration1.new)
+        manager.ensure_ready
+        manager.add(Migration1.new)
+
+        expect_raises(Exception, Lustra::ErrorMessages.migration_not_unique([1_i64])) do
+          manager.ensure_ready
+        end
+      end
+    end
+
     it "run migrations apply_all multiple times" do
       temporary do
         Lustra::Migration::Manager.instance.reinit!
