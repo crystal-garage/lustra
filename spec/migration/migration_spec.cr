@@ -80,6 +80,61 @@ module MigrationSpec
     end
   end
 
+  describe Lustra::CLI::Migration::Rollback do
+    it "does nothing when no migrations are applied" do
+      temporary do
+        manager = Lustra::Migration::Manager.instance.reinit!
+        Lustra::CLI::Migration::Rollback.new([] of String).run_impl
+        manager.migrations_up.should be_empty
+      end
+    end
+
+    it "rolls back one migration by default, including the last remaining one" do
+      temporary do
+        manager = Lustra::Migration::Manager.instance.reinit!
+        manager.up(1_i64)
+        manager.up(2_i64)
+
+        Lustra::CLI::Migration::Rollback.new([] of String).run_impl
+        manager.migrations_up.to_a.should eq([1_i64])
+
+        Lustra::CLI::Migration::Rollback.new([] of String).run_impl
+        manager.refresh
+        manager.migrations_up.should be_empty
+      end
+    end
+
+    it "rolls back only the requested number of applied migrations" do
+      temporary do
+        manager = Lustra::Migration::Manager.instance.reinit!
+        manager.up(1_i64)
+        manager.up(2_i64)
+        manager.up(12_345_i64)
+
+        Lustra::CLI::Migration::Rollback.new(["0"]).run_impl
+        manager.migrations_up.size.should eq(3)
+
+        Lustra::CLI::Migration::Rollback.new(["2"]).run_impl
+        manager.refresh
+        manager.migrations_up.to_a.should eq([1_i64])
+      end
+    end
+
+    it "rolls back all applied migrations when the count equals or exceeds their number" do
+      ["2", "3"].each do |count|
+        temporary do
+          manager = Lustra::Migration::Manager.instance.reinit!
+          manager.up(1_i64)
+          manager.up(2_i64)
+
+          Lustra::CLI::Migration::Rollback.new([count]).run_impl
+          manager.refresh
+          manager.migrations_up.should be_empty
+        end
+      end
+    end
+  end
+
   describe "Migration" do
     it "reports each duplicate migration UID once and excludes unique UIDs" do
       temporary do

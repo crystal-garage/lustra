@@ -80,21 +80,13 @@ class Lustra::CLI::Migration < Admiral::Command
   class Rollback < Admiral::Command
     include Lustra::CLI::Command
 
-    define_help description: "Rollback the last up migration"
-    define_argument num : Int64
+    define_help description: "Roll back applied migrations in descending ID order"
+    define_argument num : Int64, description: "Number of migrations to roll back (default: 1)"
 
     def run_impl
-      array = Lustra::Migration::Manager.instance.migrations_up.to_a.sort
-
-      num = (arguments.num.try(&.to_i) || 1) + 1
-
-      if num > array.size
-        num = array.size - 1
-      end
-
-      Lustra::Migration::Manager.instance.apply_to(
-        array[-num],
-        direction: :down)
+      manager = Lustra::Migration::Manager.instance
+      count = arguments.num || 1_i64
+      manager.migrations_up.to_a.sort!.last(count).reverse_each { |uid| manager.down(uid) }
     end
   end
 

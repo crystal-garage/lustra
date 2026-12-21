@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The migration manager now rejects duplicate migration IDs before it accesses the database. The error lists each duplicate ID once.
+- `migrate rollback` now rolls back the last remaining migration and does nothing when no migrations are applied. A count equal to or greater than the number of applied migrations rolls them all back.
 - Polymorphic queries now use the configured schema, connection and default scope. Subclasses inherit these settings unless they override them. `unscoped` keeps the model type filter.
 - `reset_counters` now combines counts from all requested child models and associations that share a counter column. It counts each foreign key on a given table once per counter, regardless of argument order.
 - Model callbacks now run at every inheritance level. Subclasses register their own association callbacks without repeating inherited callbacks.
