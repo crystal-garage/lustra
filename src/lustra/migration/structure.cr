@@ -5,29 +5,40 @@ module Lustra::Migration::Structure
 
   # pg_dump writes a new random key on the restrict lines, and the version
   # comments differ between machines. Both would change the file on every dump.
-  UNSTABLE_LINE = /\A(\\(un)?restrict |-- Dumped (from database|by pg_dump) version )/
+  # PostgreSQL 16 and older reject `transaction_timeout`, and its default is 0.
+  SKIPPED_LINE = /\A(\\(un)?restrict |-- Dumped (from database|by pg_dump) version |SET transaction_timeout = 0;)/
 
   # Returns the schema and the `__lustra_metadatas` rows of the connection,
   # without other data.
   def dump(connection : String = "default") : String
     env = pg_env(Lustra::SQL::ConnectionPool.uri(connection))
     schema = pg_dump(env, "--schema-only")
-    migrations = pg_dump(env, "--data-only", "--inserts", "--table=__lustra_metadatas")
-    schema + migrations
+    # The first `migrate` creates the table. pg_dump fails on a missing table.
+    return schema unless table?("__lustra_metadatas", connection)
+
+    schema + pg_dump(env, "--data-only", "--inserts", "--table=__lustra_metadatas")
   end
 
   # Runs the SQL file in one transaction. Raises `Lustra::SQL::Error` if the
   # database has tables, because the file creates every table.
   def load(file : String, connection : String = "default") : Nil
-    has_tables = Lustra::SQL.select("1")
-      .from("pg_catalog.pg_tables")
-      .where("schemaname NOT IN ('pg_catalog', 'information_schema')")
-      .use_connection(connection)
-      .exists?
-    raise Lustra::SQL::Error.new("The database has tables. Load the file into an empty database.") if has_tables
+    if user_tables(connection).exists?
+      raise Lustra::SQL::Error.new("The database has tables. Load the file into an empty database.")
+    end
 
     env = pg_env(Lustra::SQL::ConnectionPool.uri(connection))
     run("psql", env, "--no-psqlrc", "--quiet", "--single-transaction", "--set=ON_ERROR_STOP=1", "--file=#{file}")
+  end
+
+  private def user_tables(connection : String)
+    Lustra::SQL.select("1")
+      .from("pg_catalog.pg_tables")
+      .where("schemaname NOT IN ('pg_catalog', 'information_schema')")
+      .use_connection(connection)
+  end
+
+  private def table?(name : String, connection : String) : Bool
+    user_tables(connection).where(tablename: name).exists?
   end
 
   # libpq rejects the URL parameters that only crystal-pg knows, such as
@@ -49,12 +60,12 @@ module Lustra::Migration::Structure
     env
   end
 
-  private def remove_unstable_lines(output : String) : String
-    output.lines(chomp: false).reject(&.matches?(UNSTABLE_LINE)).join
+  private def remove_skipped_lines(output : String) : String
+    output.lines(chomp: false).reject(&.matches?(SKIPPED_LINE)).join
   end
 
   private def pg_dump(env : Hash(String, String), *options : String) : String
-    remove_unstable_lines(run("pg_dump", env, *options, "--no-owner", "--no-privileges"))
+    remove_skipped_lines(run("pg_dump", env, *options, "--no-owner", "--no-privileges"))
   end
 
   private def run(command : String, env : Hash(String, String), *args : String) : String
