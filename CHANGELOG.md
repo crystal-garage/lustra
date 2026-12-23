@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Queries can filter by association presence with `where.associated` and `where.missing`, and select related record counts with `with_count`. For polymorphic `belongs_to` associations, these methods require a concrete alias declared with `polymorphic_type:`.
 - Added `Model#modified?`, which returns `true` for new records and records with unsaved changes.
 - Added typed `Collection#sum` and the `after?` and `before?` expression predicates.
+- Added the `db dump` and `db load` CLI commands. `db dump` writes the schema and the applied migrations, without other data, to `src/db/structure.sql`. `db load` loads that file into an empty database. Use `--file` to select a different file. Both commands use the default connection and need `pg_dump` and `psql` on `PATH`.
 
 ### Changed
 
