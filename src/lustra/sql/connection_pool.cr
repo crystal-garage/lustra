@@ -2,6 +2,7 @@ require "sync/mutex"
 
 class Lustra::SQL::ConnectionPool
   @@databases = {} of String => DB::Database
+  @@uris = {} of String => String
 
   @@connections = {} of {String, Fiber} => DB::Connection
   @@checkouts = Hash(String, Int32).new(0)
@@ -24,6 +25,7 @@ class Lustra::SQL::ConnectionPool
         ensure_idle(name)
         old = @@databases[name]?
         @@databases[name] = replacement
+        @@uris[name] = uri.to_s
         old
       end
     rescue e
@@ -32,6 +34,12 @@ class Lustra::SQL::ConnectionPool
     end
     previous.try(&.close)
     replacement
+  end
+
+  # The URL given to `init`, for tools that open their own connection.
+  def self.uri(name : String) : String
+    @@mutex.synchronize { @@uris[name]? } ||
+      raise Lustra::SQL::Error.new("Connection pool '#{name}' is not initialized")
   end
 
   private def self.ensure_idle(name : String)

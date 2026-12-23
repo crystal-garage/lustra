@@ -5,6 +5,7 @@ require "./cli/command"
 require "./cli/migration"
 require "./cli/seed"
 require "./cli/generator"
+require "./cli/database"
 
 module Lustra
   module CLI
@@ -21,6 +22,7 @@ module Lustra
       register_sub_command migrate, type: Lustra::CLI::Migration
       register_sub_command generate, type: Lustra::CLI::Generator
       register_sub_command seed, type: Lustra::CLI::Seed
+      register_sub_command db, type: Lustra::CLI::Database
 
       def run_impl
         STDOUT.puts help
