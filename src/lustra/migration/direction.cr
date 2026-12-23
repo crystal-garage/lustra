@@ -46,7 +46,7 @@ module Lustra::Migration
 
     # :nodoc:
     def to_s
-      self ? "Direction.Up" : "Direction.Down"
+      up? ? "Direction.Up" : "Direction.Down"
     end
 
     # :nodoc:
