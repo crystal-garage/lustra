@@ -1,4 +1,5 @@
-# Writes the database schema and the applied migrations as SQL, with `pg_dump`.
+# Writes the database schema and the applied migrations as SQL with `pg_dump`,
+# and loads them into an empty database with `psql`.
 module Lustra::Migration::Structure
   extend self
 
@@ -13,6 +14,20 @@ module Lustra::Migration::Structure
     schema = pg_dump(env, "--schema-only")
     migrations = pg_dump(env, "--data-only", "--inserts", "--table=__lustra_metadatas")
     schema + migrations
+  end
+
+  # Runs the SQL file in one transaction. Raises `Lustra::SQL::Error` if the
+  # database has tables, because the file creates every table.
+  def load(file : String, connection : String = "default") : Nil
+    has_tables = Lustra::SQL.select("1")
+      .from("pg_catalog.pg_tables")
+      .where("schemaname NOT IN ('pg_catalog', 'information_schema')")
+      .use_connection(connection)
+      .exists?
+    raise Lustra::SQL::Error.new("The database has tables. Load the file into an empty database.") if has_tables
+
+    env = pg_env(Lustra::SQL::ConnectionPool.uri(connection))
+    run("psql", env, "--no-psqlrc", "--quiet", "--single-transaction", "--set=ON_ERROR_STOP=1", "--file=#{file}")
   end
 
   # libpq rejects the URL parameters that only crystal-pg knows, such as
@@ -39,14 +54,17 @@ module Lustra::Migration::Structure
   end
 
   private def pg_dump(env : Hash(String, String), *options : String) : String
+    remove_unstable_lines(run("pg_dump", env, *options, "--no-owner", "--no-privileges"))
+  end
+
+  private def run(command : String, env : Hash(String, String), *args : String) : String
     output = IO::Memory.new
     error = IO::Memory.new
-    args = [*options, "--no-owner", "--no-privileges"]
-    status = Process.run("pg_dump", args, env: env, output: output, error: error)
-    raise Lustra::SQL::Error.new("pg_dump failed: #{error.to_s.strip}") unless status.success?
+    status = Process.run(command, args.to_a, env: env, output: output, error: error)
+    raise Lustra::SQL::Error.new("#{command} failed: #{error.to_s.strip}") unless status.success?
 
-    remove_unstable_lines(output.to_s)
+    output.to_s
   rescue File::NotFoundError
-    raise Lustra::SQL::Error.new("pg_dump is not installed or not on PATH")
+    raise Lustra::SQL::Error.new("#{command} is not installed or not on PATH")
   end
 end
