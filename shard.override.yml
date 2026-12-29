@@ -1,0 +1,5 @@
+# Until crystal-db releases the connection-pool retry cause fix (PR #235).
+dependencies:
+  db:
+    github: crystal-lang/crystal-db
+    branch: master

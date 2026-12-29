@@ -42,6 +42,21 @@ dependencies:
     version: ">= 0.18.1"
 ```
 
+When using Lustra's `main` branch, copy its `shard.override.yml` into your
+application root to use crystal-db's unreleased connection-pool retry fix:
+
+```yaml
+dependencies:
+  db:
+    github: crystal-lang/crystal-db
+    branch: master
+```
+
+Run `shards update db` after adding the override. It preserves the last connection
+failure as `DB::PoolRetryAttemptsExceeded#cause`. Shards only reads overrides from
+the root project, so Lustra's override is not inherited by applications. This is
+temporary until a compatible crystal-db release includes the fix.
+
 Require it in your application:
 
 ```crystal
