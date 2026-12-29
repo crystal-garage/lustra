@@ -41,7 +41,7 @@ class Lustra::Interval::Converter
   end
 
   def self.to_db(x : Lustra::Interval?)
-    x.try &.to_sql
+    x.try(&.to_sql)
   end
 end
 

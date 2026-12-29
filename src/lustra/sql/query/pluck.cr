@@ -103,7 +103,7 @@ module Lustra::SQL::Query::Pluck
       end
       o
     ensure
-      rs.try &.close
+      rs.try(&.close)
     end
   end
 

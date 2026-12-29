@@ -35,11 +35,11 @@ class Lustra::Model::EventManager
     if direction == :after
       arr = arr.reverse
 
-      arr.each &.call(mdl)
+      arr.each(&.call(mdl))
       trigger(parent, direction, event, mdl) unless parent.nil?
     else
       trigger(parent, direction, event, mdl) unless parent.nil?
-      arr.each &.call(mdl)
+      arr.each(&.call(mdl))
     end
   end
 

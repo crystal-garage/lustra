@@ -113,7 +113,7 @@ struct Lustra::TimeInDay
   def self.parse(str : String)
     raise "Wrong format" unless str =~ /^[0-9]+:[0-9]{2}(:[0-9]{2})?$/
 
-    arr = str.split(/\:/).map &.try &.to_i
+    arr = str.split(/\:/).map(&.try(&.to_i))
 
     hours = arr[0]
     minutes = arr[1]

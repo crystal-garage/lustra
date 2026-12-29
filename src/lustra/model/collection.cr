@@ -294,7 +294,7 @@ module Lustra::Model
       super
       unless @eager_load_triggers.empty?
         @cache = Lustra::Model::QueryCache.new
-        @eager_load_triggers.each &.call(self)
+        @eager_load_triggers.each(&.call(self))
       end
       self
     end
@@ -346,7 +346,7 @@ module Lustra::Model
     # :nodoc:
     # Redefine where with a tuple argument that adds tags.
     def where(**tuple)
-      hash = tuple.to_h.transform_keys &.to_s
+      hash = tuple.to_h.transform_keys(&.to_s)
 
       any_hash = {} of String => Lustra::SQL::Any
 
@@ -595,7 +595,7 @@ module Lustra::Model
       raise relation_operation_not_permitted("unlink", item) unless unlink_operation
 
       unlink_operation.call(item)
-      @cached_result.try &.delete(item)
+      @cached_result.try(&.delete(item))
 
       self
     end

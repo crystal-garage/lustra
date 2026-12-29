@@ -41,7 +41,7 @@ module Lustra::Migration
     end
 
     def drop_enum(name, arr : Enumerable(T)? = nil) forall T
-      add_operation(DropEnum.new(name.to_s, arr.try &.map(&.to_s)))
+      add_operation(DropEnum.new(name.to_s, arr.try(&.map(&.to_s))))
     end
 
     def create_enum(name, e)

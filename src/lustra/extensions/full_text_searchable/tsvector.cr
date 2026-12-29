@@ -87,7 +87,7 @@ class Lustra::TSVector
     end
 
     def self.to_db(x : TSVector?)
-      x.try &.to_sql
+      x.try(&.to_sql)
     end
   end
 end

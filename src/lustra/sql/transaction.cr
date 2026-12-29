@@ -93,7 +93,7 @@ module Lustra::SQL::Transaction
             # Remove the list from the global hash and execute after commit.
             # This prevents the proc from being called twice if a new Lustra
             # transaction is opened inside the `after_commit` block.
-            callbacks.try &.each &.call(cnx)
+            callbacks.try(&.each(&.call(cnx)))
           end
         end
       end

@@ -36,7 +36,7 @@ module Lustra::SQL::Query::Returning
         yield(h)
       end
     ensure
-      rs.try &.close
+      rs.try(&.close)
     end
   end
 
@@ -61,7 +61,7 @@ module Lustra::SQL::Query::Returning
         result
       {% end %}
     ensure
-      rs.try &.close
+      rs.try(&.close)
     end
   end
 
