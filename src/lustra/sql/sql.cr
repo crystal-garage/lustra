@@ -171,6 +171,21 @@ module Lustra
       log_query(sql) { Lustra::SQL::ConnectionPool.with_connection(connection_name, &.exec_all(sql)) }
     end
 
+    # Send a PostgreSQL notification to the sessions that listen on `channel`.
+    #
+    # ```
+    # Lustra::SQL.notify("messages", "42 created")
+    # ```
+    #
+    # In a transaction, PostgreSQL sends the notification on commit and drops it on rollback.
+    # It also sends equal notifications of one transaction only once.
+    # A payload must be shorter than 8000 bytes.
+    #
+    # Use `PG.connect_listen` to receive notifications.
+    def notify(channel : Symbolic, payload : String = "", connection : String = "default") : Nil
+      execute(connection, raw("SELECT pg_notify(?, ?)", channel.to_s, payload))
+    end
+
     # :nodoc:
     def sel_str(s : Selectable)
       s.is_a?(Symbolic) ? s.to_s : s.to_sql
