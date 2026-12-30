@@ -197,6 +197,49 @@ module Lustra::Model::HasColumns
   end
 
   # :nodoc:
+  # Generate `set` or `reset`, which pass each given value to `column_method` of its column.
+  macro __generate_column_writer__(name, column_method)
+    def {{ name }}(**t : **T) forall T
+      super
+
+      \{% for name, typ in T %}
+        \{% if settings = COLUMNS["#{name}"] %}
+          @\{{ settings[:crystal_variable_name] }}_column.{{ column_method.id }}(t[:\{{ name }}])
+        \{% else %}
+          \{% if !@type.has_method?("#{name}=") %}
+            \{% raise "Cannot find the column `#{name}` of the model `#{@type}`" %}
+          \{% end %}
+          self.\{{ name }} = t[:\{{ name }}]
+        \{% end %}
+      \{% end %}
+
+      self
+    end
+
+    def {{ name }}(t : NamedTuple)
+      {{ name }}(**t)
+    end
+
+    {% for key_type in [Symbol, String] %}
+      def {{ name }}(h : Hash({{ key_type }}, _))
+        super
+
+        {% for db_column_name, settings in COLUMNS %}
+          {% key = key_type.stringify == "Symbol" ? db_column_name.id.symbolize : db_column_name %}
+          v = h.fetch({{ key }}) { Lustra::Model::Column::UNKNOWN }
+          @{{ settings[:crystal_variable_name] }}_column.{{ column_method.id }}(v) unless v.is_a?(Lustra::Model::Column::UnknownClass)
+        {% end %}
+
+        self
+      end
+    {% end %}
+
+    def {{ name }}(from_json : JSON::Any)
+      {{ name }}(from_json.as_h)
+    end
+  end
+
+  # :nodoc:
   # Used internally to gather the columns
   macro __generate_columns__
     {% for db_column_name, settings in COLUMNS %}
@@ -254,116 +297,8 @@ module Lustra::Model::HasColumns
       {% end %}
     {% end %}
 
-    # reset flavors
-    def reset(**t : **T) forall T
-      super
-
-      {% verbatim do %}
-        {% for name, typ in T %}
-          {% if settings = COLUMNS["#{name}"] %}
-            @{{ settings[:crystal_variable_name] }}_column.reset_convert(t[:{{ name }}])
-          {% else %}
-            {% if !@type.has_method?("#{name}=") %}
-              {% raise "Cannot find the column `#{name}` of the model `#{@type}`" %}
-            {% end %}
-            self.{{ name }} = t[:{{ name }}]
-          {% end %}
-        {% end %}
-      {% end %}
-
-      self
-    end
-
-    def reset(t : NamedTuple)
-      reset(**t)
-    end
-
-    # Set the columns from hash
-    def reset(h : Hash(Symbol, _))
-      super
-
-      {% verbatim do %}
-        {% for name, settings in COLUMNS %}
-          v = h.fetch(:\{{settings[:db_column_name]}}) { Lustra::Model::Column::UNKNOWN }
-          @{{ settings[:crystal_variable_name] }}_column.reset_convert(v) unless v.is_a?(Lustra::Model::Column::UnknownClass)
-        {% end %}
-      {% end %}
-
-      self
-    end
-
-    # Set the model fields from hash
-    def reset(h : Hash(String, _))
-      super
-
-      {% verbatim do %}
-        {% for name, settings in COLUMNS %}
-          v = h.fetch({{ settings[:db_column_name] }}) { Lustra::Model::Column::UNKNOWN }
-          @{{ settings[:crystal_variable_name] }}_column.reset_convert(v) unless v.is_a?(Lustra::Model::Column::UnknownClass)
-        {% end %}
-      {% end %}
-
-      self
-    end
-
-    def reset(from_json : JSON::Any)
-      reset(from_json.as_h)
-    end
-
-    def set(**t : **T) forall T
-      super
-
-      {% verbatim do %}
-        {% for name, typ in T %}
-          {% if settings = COLUMNS["#{name}"] %}
-            @{{ settings[:crystal_variable_name] }}_column.convert = t[:{{ name }}]
-          {% else %}
-            {% if !@type.has_method?("#{name}=") %}
-              {% raise "No method #{@type}##{name}= while trying to set value of #{name}" %}
-            {% end %}
-            self.{{ name }} = t[:{{ name }}]
-          {% end %}
-        {% end %}
-      {% end %}
-
-      self
-    end
-
-    def set(t : NamedTuple)
-      set(**t)
-    end
-
-    # Set the columns from hash
-    def set(h : Hash(Symbol, _))
-      super
-
-      {% verbatim do %}
-        {% for name, settings in COLUMNS %}
-          v = h.fetch(:{{ settings[:db_column_name] }}) { Lustra::Model::Column::UNKNOWN }
-          @{{ settings[:crystal_variable_name] }}_column.convert = v unless v.is_a?(Lustra::Model::Column::UnknownClass)
-        {% end %}
-      {% end %}
-
-      self
-    end
-
-    # Set the model fields from hash
-    def set(h : Hash(String, _))
-      super
-
-      {% verbatim do %}
-        {% for name, settings in COLUMNS %}
-          v = h.fetch({{ settings[:db_column_name] }}) { Lustra::Model::Column::UNKNOWN }
-          @{{ settings[:crystal_variable_name] }}_column.convert = v unless v.is_a?(Lustra::Model::Column::UnknownClass)
-        {% end %}
-      {% end %}
-
-      self
-    end
-
-    def set(from_json : JSON::Any)
-      set(from_json.as_h)
-    end
+    __generate_column_writer__(reset, "reset_convert")
+    __generate_column_writer__(set, "convert=")
 
     private def column_to_db(column_name : String, value) : ::Lustra::SQL::Any
       case column_name

@@ -634,6 +634,16 @@ module ModelSpec
         user.id.should eq(2)
       end
 
+      it "accepts a hash with symbol keys in set and reset" do
+        user = User.new.reset({:first_name => "John"})
+        user.first_name.should eq("John")
+        user.changed?.should be_false
+
+        user.set({:first_name => "Jane"})
+        user.first_name.should eq("Jane")
+        user.changed?.should be_true
+      end
+
       it "stays unchanged when set receives the current values" do
         user = User.new({id: 1, first_name: "John"}, persisted: true)
 
