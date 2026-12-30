@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed `Lustra::Model::Column#set`. Use `column.value = value`, and `column.dirty!` to mark a column as changed when the value is the same.
 - Use `distance_from` in place of `distance_to` and `contained_by?` in place of `within?`. Use `within_distance?` for both `within_radius?` and `nearest_to?`. It includes points at the specified distance.
 - Removed `Lustra::SQL.add_connection(name, url)` and `CollectionBase#add`. Use `Lustra::SQL.init(name, url)` and `collection << item`.
 - Removed the unused `polymorphic_unknown_class` and `order_by_error_invalid_order` helpers from `Lustra::ErrorMessages`.

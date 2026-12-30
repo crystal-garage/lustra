@@ -67,19 +67,6 @@ class Lustra::Model::Column(T, C)
     raise ArgumentError.new("Invalid Base64 for column '#{@name}'")
   end
 
-  def set(x : T?)
-    old_value = @value
-    {% if T.nilable? %}
-      @value = x.as(T)
-    {% else %}
-      raise null_column_mapping_error(@name, T) if x.nil?
-      @value = x.not_nil!
-    {% end %}
-
-    @old_value = old_value
-    @changed = true
-  end
-
   # Reset the current field.
   # Restore the `old_value` state to current value.
   # Reset the flag `changed` to false.
