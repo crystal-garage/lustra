@@ -62,7 +62,7 @@ module Lustra::Model::Relations::HasManyThroughMacro
         unless existing
           through_model = {{ through }}.new
 
-          through_model.reset({
+          through_model.set({
             "#{%own_key}" => current_model_id,
             "#{%through_key}" => x.__pkey__
           })
@@ -176,7 +176,7 @@ module Lustra::Model::Relations::HasManyThroughMacro
         models.each do |model|
           through_model = {{ through }}.new
 
-          through_model.reset({
+          through_model.set({
             %own_key => self.__pkey__,
             %through_key => model.__pkey__
           })

@@ -167,7 +167,7 @@ module Lustra::Model::HasSaving
   end
 
   def reload : self
-    set(self.class.query.where { var("#{self.class.__pkey__}") == __pkey__ }.fetch_first!)
+    reset(self.class.query.where { var("#{self.class.__pkey__}") == __pkey__ }.fetch_first!)
 
     invalidate_caching
 

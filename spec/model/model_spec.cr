@@ -600,7 +600,7 @@ module ModelSpec
       it "detect change in fields" do
         temporary do
           reinit_example_models
-          u = User.new({id: 1})
+          u = User.new({id: 1}, persisted: true)
           u.id = 2
           u.update_h.should eq({"id" => 2})
           u.id = 1
@@ -609,8 +609,11 @@ module ModelSpec
       end
 
       it "detect whether a model requires persistence" do
+        User.new.changed?.should be_false
+        User.new.modified?.should be_true
+
         new_user = User.new({id: 1, first_name: "John"})
-        new_user.changed?.should be_false
+        new_user.changed.should eq(["id", "first_name"])
         new_user.modified?.should be_true
 
         persisted_user = User.new({id: 1, first_name: "John"}, persisted: true)
@@ -621,6 +624,22 @@ module ModelSpec
 
         persisted_user.first_name = "John"
         persisted_user.modified?.should be_false
+      end
+
+      it "converts values in set as in new" do
+        user = User.new({id: "1"})
+        user.id.should eq(1)
+
+        user.set(id: "2")
+        user.id.should eq(2)
+      end
+
+      it "stays unchanged when set receives the current values" do
+        user = User.new({id: 1, first_name: "John"}, persisted: true)
+
+        user.set(first_name: "John")
+        user.set({"id" => 1})
+        user.changed?.should be_false
       end
 
       it "deal with boolean nullable" do # Specific bug with converter already fixed

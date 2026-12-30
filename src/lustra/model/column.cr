@@ -55,7 +55,10 @@ class Lustra::Model::Column(T, C)
   end
 
   def convert=(x)
-    set convert_value(x)
+    converted = convert_value(x)
+    raise null_column_mapping_error(@name, T) unless converted.is_a?(T)
+
+    self.value = converted
   end
 
   private def convert_value(x)

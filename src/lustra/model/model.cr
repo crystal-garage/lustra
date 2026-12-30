@@ -54,15 +54,15 @@ module Lustra::Model
     def initialize(h : Hash(String, _), @cache : Lustra::Model::QueryCache? = nil, @persisted = false, fetch_columns = false)
       @attributes.merge!(h) if fetch_columns
 
-      reset(h)
+      @persisted ? reset(h) : set(h)
     end
 
     def initialize(json : ::JSON::Any, @cache : Lustra::Model::QueryCache? = nil, @persisted = false)
-      reset(json.as_h)
+      @persisted ? reset(json) : set(json)
     end
 
     def initialize(t : NamedTuple, @persisted = false)
-      reset(t)
+      @persisted ? reset(t) : set(t)
     end
 
     # Track built associations for autosave functionality

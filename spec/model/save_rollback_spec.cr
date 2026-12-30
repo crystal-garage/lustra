@@ -88,8 +88,7 @@ module SaveRollbackSpec
     # Avoid `temporary`: save must own the transaction that gets rolled back.
     it "keeps a new record unpersisted when its insert is rolled back" do
       Lustra::SQL.execute("CREATE TABLE employees (id serial PRIMARY KEY, name text NOT NULL)")
-      employee = Employee.new({name: "Original"})
-      employee.name = "John"
+      employee = Employee.new({name: "John"})
 
       fail_next_callback(employee, :create) do
         expect_raises(Exception, "after_create failed") { employee.save! }
@@ -99,7 +98,7 @@ module SaveRollbackSpec
         employee.id_column.defined?.should be_false
         employee.name.should eq("John")
         employee.name_column.changed?.should be_true
-        employee.name_column.old_value.should eq("Original")
+        employee.name_column.old_value.should eq(Lustra::Model::Column::UNKNOWN)
       end
     ensure
       Lustra::SQL.execute("DROP TABLE employees")

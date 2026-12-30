@@ -315,7 +315,7 @@ module Lustra::Model::HasColumns
 
       {% verbatim do %}
         {% for name, typ in T %}
-          {% if settings = COLUMNS["#{name}".id] %}
+          {% if settings = COLUMNS["#{name}"] %}
             @{{ settings[:crystal_variable_name] }}_column.convert = t[:{{ name }}]
           {% else %}
             {% if !@type.has_method?("#{name}=") %}

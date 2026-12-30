@@ -55,13 +55,8 @@ module Lustra::Model::Relations::HasManyMacro
       end
 
       query.append_operation = -> (x : {{ relation_type }}) {
-        if x.persisted?
-          x.invalidate_caching
-          x.set(query.tags)
-        else
-          x.reset(query.tags)
-        end
-
+        x.invalidate_caching if x.persisted?
+        x.set(query.tags)
         x.save! if x.modified?
 
         x

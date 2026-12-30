@@ -57,7 +57,7 @@ module ColumnSpec
       it "revert a column to previous state" do
         temporary do
           reinit_example_models
-          u = User.new({id: 1, first_name: "Henry"})
+          u = User.create!({id: 1, first_name: "Henry"})
 
           u.first_name = "John"
           u.first_name_column.revert

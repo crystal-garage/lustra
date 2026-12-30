@@ -426,18 +426,18 @@ module Lustra::Model
     # `my_model.associations.build({a_column: "value"}) `
     def build(**tuple, & : T -> Nil) : T
       str_hash = @tags.dup
-      reset_tuple = false
+      set_tuple = false
 
       tuple.each do |key, value|
         if value.is_a?(Lustra::SQL::Any)
           str_hash[key.to_s] = value
         else
-          reset_tuple = true
+          set_tuple = true
         end
       end
 
       r = Lustra::Model::Factory.build(T, str_hash, persisted: false)
-      r.reset(tuple) if reset_tuple
+      r.set(tuple) if set_tuple
 
       yield(r)
 
