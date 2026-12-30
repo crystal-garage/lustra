@@ -1762,6 +1762,21 @@ module ModelSpec
           end
         end
 
+        it "returns nil as the old value for a new record" do
+          User.new({first_name: "John"}).changes.should eq({"first_name" => {nil, "John"}})
+        end
+
+        it "leaves out a column that the query did not select" do
+          temporary do
+            reinit_example_models
+            User.create!({first_name: "John", last_name: "Doe"})
+
+            user = User.query.select("id").first!
+            user.last_name = "Smith"
+            user.changes.has_key?("last_name").should be_false
+          end
+        end
+
         it "returns changed attribute names with changed method" do
           temporary do
             reinit_example_models

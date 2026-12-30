@@ -474,6 +474,9 @@ module Lustra::Model::HasColumns
     # user.first_name = "John"
     # user.changes  # => {"email" => ["old@test.com", "new@test.com"], "first_name" => [nil, "John"]}
     # ```
+    #
+    # The old value is `nil` for a new record. A persisted model leaves out a column that
+    # the query did not select, because its old value is not known.
     def changes : Hash(String, Tuple(Lustra::SQL::Any, Lustra::SQL::Any))
       {% if has_model_parent %}
         changes_hash = super
@@ -485,9 +488,11 @@ module Lustra::Model::HasColumns
         if @{{ settings[:crystal_variable_name] }}_column.changed?
           old_val = @{{ settings[:crystal_variable_name] }}_column.old_value
           new_val = @{{ settings[:crystal_variable_name] }}_column.value
-          # Only include if old_value is defined (not UNKNOWN)
-          unless old_val.is_a?(Lustra::Model::Column::UnknownClass)
+
+          if !old_val.is_a?(Lustra::Model::Column::UnknownClass)
             changes_hash[{{ settings[:db_column_name] }}] = {old_val.as(Lustra::SQL::Any), new_val.as(Lustra::SQL::Any)}
+          elsif !persisted?
+            changes_hash[{{ settings[:db_column_name] }}] = {nil.as(Lustra::SQL::Any), new_val.as(Lustra::SQL::Any)}
           end
         end
       {% end %}

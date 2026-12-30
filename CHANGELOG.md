@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `new` and `build` mark the given columns of a new record as changed, as in Rails: `User.new({name: "Jane"}).changed?` returns `true`. Models created with `persisted: true` stay unchanged.
+- `new` and `build` mark the given columns of a new record as changed, as in Rails: `User.new({name: "Jane"}).changed?` returns `true`. Models created with `persisted: true` stay unchanged. `changes` returns `nil` as the old value of these columns.
 - `set` and `update` convert named tuple values to the column type, as `new` does. A column given its current value stays unchanged, also when the values come from a hash.
 - Use `Lustra::SQL::WriteValue` in place of `InsertQuery::Inserable` and `UpdateQuery::Updatable` for inserts and updates.
 - `with_savepoint` now requires named arguments. Use `connection_name: "secondary"` to select a connection or `sp_name: :inner` to name a savepoint. Calls without arguments still work.
