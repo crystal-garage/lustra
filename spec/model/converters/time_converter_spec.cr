@@ -16,7 +16,7 @@ module TimeConverterSpec
     it "converts date formated like 2020-02-22 09:11:42.476953" do
       converter = Lustra::Model::Converter::TimeConverter
       example_date = "2020-02-22 09:11:42.476953"
-      time_obj = Time.parse_local(example_date, "%F %X.%L")
+      time_obj = Time.local(2020, 2, 22, 9, 11, 42, nanosecond: 476_953_000)
       converter.to_column(example_date).should eq(time_obj)
     end
 

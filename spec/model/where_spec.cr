@@ -852,6 +852,18 @@ module WhereSpec
       end
     end
 
+    it "keeps the microseconds of a time" do
+      temporary do
+        reinit_example_models
+        time = Time.utc(2026, 1, 1, nanosecond: 123_456_000)
+        user = User.create!(first_name: "John", last_comment_at: time)
+
+        user.reload.last_comment_at.should eq(time)
+        User.query.where(last_comment_at: time).count.should eq(1)
+        User.query.where { last_comment_at > time }.count.should eq(0)
+      end
+    end
+
     context "raw conditions that contain OR" do
       it "keeps the other conditions" do
         temporary do

@@ -53,7 +53,7 @@
 # ```
 #
 class Lustra::Expression
-  DATABASE_DATE_TIME_FORMAT = "%Y-%m-%d %H:%M:%S.%L %:z"
+  DATABASE_DATE_TIME_FORMAT = "%Y-%m-%d %H:%M:%S.%6N %:z"
   DATABASE_DATE_FORMAT      = "%Y-%m-%d"
 
   # Allow any type to be used in the expression engine by including
@@ -155,7 +155,7 @@ class Lustra::Expression
   # ## Example
   #
   # ```
-  # Lustra::Expression[Time.local]             # < "2017-04-03 23:04:43.234 +08:00"
+  # Lustra::Expression[Time.local]             # < "2017-04-03 15:04:43.234567 +00:00"
   # Lustra::Expression[Time.local, date: true] # < "2017-04-03"
   # ```
   def self.safe_literal(x : Time, date : Bool = false) : String
