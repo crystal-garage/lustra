@@ -17,7 +17,7 @@ module Lustra::Model::Converter::JSON::AnyConverter
   end
 
   def self.to_db(x : ::JSON::Any?)
-    x.to_json
+    x.try(&.to_json)
   end
 end
 
@@ -44,6 +44,8 @@ module Lustra
     module ::Lustra::Model::Converter::{{ type }}Converter
       def self.to_column(x) : ::{{ type }}?
         case x
+        when Nil
+          nil
         when ::{{ type }}
           x
         when String

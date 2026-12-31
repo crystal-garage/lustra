@@ -189,14 +189,13 @@ module Lustra::Model::FullTextSearchable
   # of tsvector (parentheses, OR operator, etc.).
   def self.to_tsq(text)
     text = text.gsub(/\+/, " ")
-    tokens = split_to_exp(text)
+    # PostgreSQL rejects empty words.
+    tokens = split_to_exp(text).reject { |_, value| value.blank? }
 
     tokens.join(" & ") do |(modifier, value)|
-      if modifier == :-
-        "!" + Lustra::Expression[value]
-      else
-        Lustra::Expression[value]
-      end
+      # A backslash is an escape character in `to_tsquery`.
+      word = Lustra::Expression[value.gsub('\\', "\\\\")]
+      modifier == :- ? "!#{word}" : word
     end
   end
 end

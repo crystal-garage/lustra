@@ -90,6 +90,8 @@ module JSONConverterSpec
     def change(dir)
       create_table "json_models" do |t|
         t.column "actor", "jsonb", null: false, index: true
+        t.column "stunt", "jsonb"
+        t.column "details", "jsonb"
       end
     end
   end
@@ -102,6 +104,8 @@ module JSONConverterSpec
     primary_key
 
     column actor : Actor
+    column stunt : Actor?
+    column details : JSON::Any?
   end
 
   describe "Lustra::Model::Converter::JSON::AnyConverter" do
@@ -123,6 +127,26 @@ module JSONConverterSpec
 
       tuple = {enabled: true, count: 2}
       converter.to_column(tuple).should eq(JSON.parse(tuple.to_json))
+    end
+
+    it "saves nil as NULL and keeps a JSON null" do
+      temporary do
+        reinit_migration_manager
+        JsonConverterSpec14.new.apply
+
+        actor = Data.from_json(JSON_DATA_SAMPLE).actors.first
+        model = JsonModel.create!({actor: actor, stunt: actor, details: JSON.parse("1")})
+
+        model.update!(details: JSON::Any.new(nil))
+        JsonModel.query.where(details: nil).count.should eq(0)
+
+        model.update!(stunt: nil, details: nil)
+        JsonModel.query.where(stunt: nil, details: nil).count.should eq(1)
+
+        model = JsonModel.query.first!
+        model.stunt.should be_nil
+        model.details.should be_nil
+      end
     end
 
     it "converts using json_serializable_converter" do

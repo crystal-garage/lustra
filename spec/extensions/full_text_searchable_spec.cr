@@ -63,6 +63,19 @@ module FullTextSearchableSpec
         Series.query.search("break throne").count.should eq 0
       end
     end
+
+    it "accepts any search text" do
+      temporary do
+        reinit
+        Series.create!({title: "Breaking bad", description: "C:\\temp"})
+
+        found = ["bad\\", "bad ''", "bad \"\"", "bad ' '", "bad -''", "bad -"]
+        found.select { |text| Series.query.search(text).exists? }.should eq(found)
+
+        not_found = ["", "''", "\\", "-", ":*", "!", "("]
+        not_found.reject { |text| Series.query.search(text).exists? }.should eq(not_found)
+      end
+    end
   end
 
   it "convert tsvector" do

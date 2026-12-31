@@ -99,7 +99,8 @@ class Lustra::Model::Column(T, C)
   # Set the value of the column to the value `x`. If `x` is not equal to the old value, then the column `changed?`
   # flag is set to `true`.
   def value=(x : T)
-    @changed = (@old_value != x)
+    # `JSON::Any.new(nil) == nil` is true, but a JSON null is not an SQL NULL.
+    @changed = @old_value != x || @old_value.nil? != x.nil?
     @value = x
   end
 

@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Full-text `search` accepts any text. Before this fix, a word that ended with a backslash, or an empty quoted word, raised a database error.
+- A nilable `JSON::Any` column set to `nil` is now saved as SQL `NULL`, as in Rails. Before this fix, it was saved as a JSON `null`. Use `JSON::Any.new(nil)` to save a JSON `null`.
+- Nilable columns of a `json_serializable_converter` type accept `nil` and load NULL values. Before this fix, they raised an error.
 - Conditions with `?` raise an error when the number of values is wrong, as in Rails. Before this fix, extra values were ignored.
 - Named values in conditions work next to a time such as `'10:30'`. As in Rails, a name cannot start with a digit, and `\\:` writes a colon that is not a name.
 - `raw` without values keeps the text as it is, so it can contain the PostgreSQL `?` operator.
