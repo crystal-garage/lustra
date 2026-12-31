@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `query[0..1]` returns two records, like an array. Before, it returned one. Use `query[0...1]` for the old result. Ranges without a begin or an end, such as `query[3..]`, also work.
 - `migrate` leaves the views as they are when no migration is pending. A new or changed view needs a migration, which can be empty, to take effect. Before, each `migrate` dropped and rebuilt all views, also materialized views.
 - Migrations quote column names, so `create_table` and the column helpers accept reserved words such as `order`. PostgreSQL now keeps capital letters: `userId` was created as `userid` before.
 - The message of `Lustra::SQL::Error` no longer contains the SQL, as in Rails, so the values of a query do not reach logs and error trackers. The SQL is in `error.sql`, and the debug log shows failed queries.
@@ -69,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `last`, `query[index]`, and `query[range]` keep the limit and the offset of the query, as in Rails. Before this fix, `limit(2).last` returned the last row of the table, and `offset(1)[0]` returned the first one. A negative index raises `ArgumentError`.
 - The rollback of `add_exclusion_constraint` and `add_containment_check` drops the constraint. Before this fix, it tried to add the constraint again and failed.
 - `create_table` with a `schema` creates its indexes and full-text search in that schema. Before this fix, the migration failed.
 - A migration with `full_text_searchable` can be rolled back. Before this fix, the rollback always failed.

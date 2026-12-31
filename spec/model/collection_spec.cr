@@ -846,6 +846,49 @@ module CollectionSpec
       end
     end
 
+    it "keeps the limit and the offset of the query" do
+      temporary do
+        reinit_example_models
+        5.times { |i| User.create!(id: i + 1, first_name: "user #{i + 1}") }
+        users = User.query.order_by(id: :asc)
+        ids = ->(list : Array(User)) { list.map(&.id) }
+
+        users.dup.limit(2).last!.id.should eq(2)
+        users.dup.offset(4).last!.id.should eq(5)
+        User.query.limit(3).offset(1).last!.id.should eq(4)
+        users.dup.limit(10).last!.id.should eq(5)
+        users.dup.offset(5).last.should be_nil
+
+        users.dup.offset(1)[0].id.should eq(2)
+        users.dup.limit(2)[1].id.should eq(2)
+        users.dup.limit(2)[2]?.should be_nil
+
+        ids.call(users.dup.offset(1)[1..2]).should eq([3, 4])
+        ids.call(users.dup.limit(2)[1..3]).should eq([2])
+        ids.call(users.dup.limit(2)[2..3]).should be_empty
+      end
+    end
+
+    it "accepts the same ranges as an array" do
+      temporary do
+        reinit_example_models
+        5.times { |i| User.create!(id: i + 1, first_name: "user #{i + 1}") }
+        users = User.query.order_by(id: :asc)
+        array = users.to_a.map(&.id)
+
+        users[0..1].map(&.id).should eq(array[0..1])
+        users[0...1].map(&.id).should eq(array[0...1])
+        users[1...1].map(&.id).should eq(array[1...1])
+        users[3..9].map(&.id).should eq(array[3..9])
+        users[3..].map(&.id).should eq(array[3..])
+        users[..1].map(&.id).should eq(array[..1])
+
+        expect_raises(ArgumentError) { users[-1]? }
+        expect_raises(ArgumentError) { users[-2..1] }
+        expect_raises(ArgumentError) { users[0..-1] }
+      end
+    end
+
     it "[] / []?" do
       temporary do
         reinit_example_models
@@ -860,7 +903,7 @@ module CollectionSpec
         qry[1].first_name.should eq("user 1")
         qry.to_sql.should eq(sql)
 
-        qry[3..5].map(&.first_name).should eq(["user 3", "user 4"])
+        qry[3...5].map(&.first_name).should eq(["user 3", "user 4"])
         qry.to_sql.should eq(sql)
 
         qry[2].first_name.should eq("user 2")
@@ -903,7 +946,7 @@ module CollectionSpec
         end.order_by(id: :asc)
         sql = query.to_sql
 
-        query[1..3].map(&.id).should eq([users[1].id, users[2].id])
+        query[1...3].map(&.id).should eq([users[1].id, users[2].id])
         eager_sql.not_nil!.should contain("LIMIT 2 OFFSET 1")
         query.to_sql.should eq(sql)
       end

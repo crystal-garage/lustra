@@ -632,24 +632,40 @@ module Lustra::Model
       self[off, fetch_columns]? || raise Lustra::SQL::RecordNotFoundError.new
     end
 
-    # Basically a fancy way to write `OFFSET x LIMIT 1`
+    # Basically a fancy way to write `OFFSET x LIMIT 1`.
+    # The index counts from the offset of the query and stays in its limit.
     def []?(off, fetch_columns = false) : T?
+      raise ArgumentError.new("Index must not be negative") if off < 0
+
+      previous_limit = limit
+      return if previous_limit && off >= previous_limit
+
       previous_offset = offset
 
       begin
-        offset(off).first(fetch_columns)
+        offset((previous_offset || 0_i64) + off).first(fetch_columns)
       ensure
         offset(previous_offset)
       end
     end
 
-    # Get a range of models.
-    def [](range : Range(Number, Number), fetch_columns = false) : Array(T)
+    # Get a range of models, like a range of an array: `query[0..1]` returns two models.
+    # The range counts from the offset of the query and stays in its limit.
+    def [](range : Range, fetch_columns = false) : Array(T)
+      first = range.begin || 0
+      last = range.end
+      raise ArgumentError.new("Range must not be negative") if first < 0 || (last && last < 0)
+
       previous_offset = offset
       previous_limit = limit
 
+      sizes = [] of Int64
+      sizes << (last.to_i64 - first + (range.excludes_end? ? 0 : 1)) if last
+      sizes << (previous_limit - first) if previous_limit
+      size = sizes.min?.try { |value| {value, 0_i64}.max }
+
       begin
-        offset(range.begin).limit(range.end - range.begin).to_a(fetch_columns)
+        offset((previous_offset || 0_i64) + first).limit(size).to_a(fetch_columns)
       ensure
         offset(previous_offset)
         limit(previous_limit)
@@ -867,6 +883,12 @@ module Lustra::Model
     # if not found, return `nil`
     def last(fetch_columns = false) : T?
       return if limit == 0
+
+      # Reversing the order would ignore the limit and the offset.
+      if limit || offset
+        size = count
+        return size.zero? ? nil : self[size - 1, fetch_columns]?
+      end
 
       previous_order_bys = order_bys.dup
       previous_limit = limit
