@@ -6,6 +6,10 @@ class Lustra::Expression::Node::DoubleOperator < Lustra::Expression::Node
   def initialize(@a : Node, @b : Node, @op : String); end
 
   def resolve : String
-    {"(", @a.resolve, " ", @op, " ", @b.resolve, ")"}.join
+    if @op.in?("AND", "OR")
+      "(#{@a.resolve_condition} #{@op} #{@b.resolve_condition})"
+    else
+      "(#{@a.resolve} #{@op} #{@b.resolve})"
+    end
   end
 end

@@ -851,5 +851,57 @@ module WhereSpec
         end
       end
     end
+
+    context "raw conditions that contain OR" do
+      it "keeps the other conditions" do
+        temporary do
+          reinit_example_models
+          User.create!(id: 1, first_name: "John", active: true)
+          User.create!(id: 2, first_name: "Jane", active: true)
+          User.create!(id: 3, first_name: "John", active: false)
+
+          {
+            User.query.where("first_name = 'John' OR first_name = 'Jane'"),
+            User.query.where("first_name = ? OR first_name = ?", "John", "Jane"),
+            User.query.where("first_name = :a OR first_name = :b", a: "John", b: "Jane"),
+            User.query.where { raw("first_name = 'John' OR first_name = 'Jane'") },
+          }.each do |query|
+            query.where(active: false).map(&.id).should eq([3])
+          end
+
+          User.query
+            .where { raw("first_name = 'John' OR first_name = 'Jane'") & (active == false) }
+            .map(&.id).should eq([3])
+        end
+      end
+
+      it "negates the full condition" do
+        temporary do
+          reinit_example_models
+          User.create!(id: 1, first_name: "John")
+          User.create!(id: 2, first_name: "Jane")
+          User.create!(id: 3, first_name: "Bob")
+
+          User.query.where.not("first_name = ? OR first_name = ?", "John", "Jane").map(&.id).should eq([3])
+          User.query.where.not { raw("first_name = 'John' OR first_name = 'Jane'") }.map(&.id).should eq([3])
+        end
+      end
+
+      it "deletes only the rows in the scope" do
+        temporary do
+          reinit_example_models
+          User.create!(id: 1, first_name: "John", active: true)
+          User.create!(id: 2, first_name: "Jane", active: false)
+
+          User.query
+            .where("first_name = 'John' OR first_name = 'Jane'")
+            .where(active: false)
+            .to_delete
+            .execute
+
+          User.query.map(&.id).should eq([1])
+        end
+      end
+    end
   end
 end

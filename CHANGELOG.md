@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Raw conditions are now enclosed in parentheses. Before this fix, `where("a = 1 OR b = 2").where(c: 3)` ignored the second condition for some rows, also in `update_all`, `delete_all`, `having`, and `where.not`.
 - `changes` compiles for models with custom converter types. It returns the database form of these values.
 - `Model#reset` accepts a hash with symbol keys. It did not compile before.
 - The migration manager now rejects duplicate migration IDs before it accesses the database. The error lists each duplicate ID once.

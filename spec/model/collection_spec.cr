@@ -1213,7 +1213,7 @@ module CollectionSpec
 
           query = User.query.where.missing(:posts)
           query.to_sql.should eq(
-            "SELECT \"users\".* FROM \"users\" LEFT JOIN \"posts\" ON (\"posts\".\"user_id\" = \"users\".\"id\") WHERE \"posts\".\"id\" IS NULL"
+            "SELECT \"users\".* FROM \"users\" LEFT JOIN \"posts\" ON (\"posts\".\"user_id\" = \"users\".\"id\") WHERE (\"posts\".\"id\" IS NULL)"
           )
 
           query.size.should eq(1)
@@ -1231,7 +1231,7 @@ module CollectionSpec
 
           query = User.query.where.associated(:posts)
           query.to_sql.should eq(
-            "SELECT \"users\".* FROM \"users\" INNER JOIN \"posts\" ON (\"posts\".\"user_id\" = \"users\".\"id\") WHERE \"posts\".\"id\" IS NOT NULL"
+            "SELECT \"users\".* FROM \"users\" INNER JOIN \"posts\" ON (\"posts\".\"user_id\" = \"users\".\"id\") WHERE (\"posts\".\"id\" IS NOT NULL)"
           )
 
           query.size.should eq(1)
@@ -1272,7 +1272,7 @@ module CollectionSpec
 
           query = Employee.query.where.missing(:pictures)
           query.to_sql.should eq(
-            "SELECT \"employees\".* FROM \"employees\" LEFT JOIN \"pictures\" ON (\"pictures\".\"imageable_id\" = \"employees\".\"id\" AND \"pictures\".\"imageable_type\" = 'Employee') WHERE \"pictures\".\"id\" IS NULL"
+            "SELECT \"employees\".* FROM \"employees\" LEFT JOIN \"pictures\" ON (\"pictures\".\"imageable_id\" = \"employees\".\"id\" AND \"pictures\".\"imageable_type\" = 'Employee') WHERE (\"pictures\".\"id\" IS NULL)"
           )
 
           query.size.should eq(1)
@@ -1294,7 +1294,7 @@ module CollectionSpec
 
           query = Employee.query.where.associated(:pictures)
           query.to_sql.should eq(
-            "SELECT \"employees\".* FROM \"employees\" INNER JOIN \"pictures\" ON (\"pictures\".\"imageable_id\" = \"employees\".\"id\" AND \"pictures\".\"imageable_type\" = 'Employee') WHERE \"pictures\".\"id\" IS NOT NULL"
+            "SELECT \"employees\".* FROM \"employees\" INNER JOIN \"pictures\" ON (\"pictures\".\"imageable_id\" = \"employees\".\"id\" AND \"pictures\".\"imageable_type\" = 'Employee') WHERE (\"pictures\".\"id\" IS NOT NULL)"
           )
 
           query.size.should eq(1)
@@ -1335,7 +1335,7 @@ module CollectionSpec
 
           query = Picture.query.where.associated(:employee)
           query.to_sql.should eq(
-            "SELECT \"pictures\".* FROM \"pictures\" INNER JOIN \"employees\" ON (\"pictures\".\"imageable_id\" = \"employees\".\"id\" AND \"pictures\".\"imageable_type\" = 'Employee') WHERE \"employees\".\"id\" IS NOT NULL"
+            "SELECT \"pictures\".* FROM \"pictures\" INNER JOIN \"employees\" ON (\"pictures\".\"imageable_id\" = \"employees\".\"id\" AND \"pictures\".\"imageable_type\" = 'Employee') WHERE (\"employees\".\"id\" IS NOT NULL)"
           )
 
           query.size.should eq(1)
@@ -1355,7 +1355,7 @@ module CollectionSpec
 
           query = Tag.query.where.missing(:post_tags)
           query.to_sql.should eq(
-            "SELECT \"tags\".* FROM \"tags\" LEFT JOIN \"post_tags\" ON (\"post_tags\".\"tag_id\" = \"tags\".\"id\") WHERE \"post_tags\".\"id\" IS NULL"
+            "SELECT \"tags\".* FROM \"tags\" LEFT JOIN \"post_tags\" ON (\"post_tags\".\"tag_id\" = \"tags\".\"id\") WHERE (\"post_tags\".\"id\" IS NULL)"
           )
 
           query.size.should eq(1)
@@ -1375,7 +1375,7 @@ module CollectionSpec
 
           query = Tag.query.where.associated(:post_tags)
           query.to_sql.should eq(
-            "SELECT \"tags\".* FROM \"tags\" INNER JOIN \"post_tags\" ON (\"post_tags\".\"tag_id\" = \"tags\".\"id\") WHERE \"post_tags\".\"id\" IS NOT NULL"
+            "SELECT \"tags\".* FROM \"tags\" INNER JOIN \"post_tags\" ON (\"post_tags\".\"tag_id\" = \"tags\".\"id\") WHERE (\"post_tags\".\"id\" IS NOT NULL)"
           )
 
           query.size.should eq(1)

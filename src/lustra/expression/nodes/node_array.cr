@@ -13,7 +13,7 @@ class Lustra::Expression::Node::NodeArray < Lustra::Expression::Node
     if !@expression.empty?
       {
         "(",
-        @expression.join(" #{@link} ", &.resolve),
+        @expression.join(" #{@link} ", &.resolve_condition),
         ")",
       }.join
     else

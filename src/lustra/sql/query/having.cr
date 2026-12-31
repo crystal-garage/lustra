@@ -123,11 +123,11 @@ module Lustra::SQL::Query::Having
   end
 
   def or_having(template : String, **named_tuple)
-    or_having(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw("(#{template})", **named_tuple)))
+    or_having(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw(template, **named_tuple)))
   end
 
   def or_having(template : String, *args)
-    or_having(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw("(#{template})", *args)))
+    or_having(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw(template, *args)))
   end
 
   # Build SQL `having` condition using the Expression engine.
@@ -148,6 +148,6 @@ module Lustra::SQL::Query::Having
 
   # :nodoc:
   protected def print_havings
-    {"HAVING ", @havings.join(" AND ", &.resolve)}.join unless @havings.empty?
+    {"HAVING ", @havings.join(" AND ", &.resolve_condition)}.join unless @havings.empty?
   end
 end

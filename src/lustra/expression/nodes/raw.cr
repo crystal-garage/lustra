@@ -7,4 +7,10 @@ class Lustra::Expression::Node::Raw < Lustra::Expression::Node
   def resolve : String
     @raw
   end
+
+  # :nodoc:
+  # The fragment can contain a top-level `OR`.
+  def resolve_condition : String
+    "(#{@raw})"
+  end
 end

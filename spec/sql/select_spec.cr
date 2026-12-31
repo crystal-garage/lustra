@@ -277,7 +277,7 @@ module SelectSpec
           # Simple CTE
           cte = Lustra::SQL.select.from(:users_info).where("x > 10")
           sql = Lustra::SQL.select.from(:ui).with_cte("ui", cte).to_sql
-          sql.should eq "WITH \"ui\" AS (SELECT * FROM \"users_info\" WHERE x > 10) SELECT * FROM \"ui\""
+          sql.should eq "WITH \"ui\" AS (SELECT * FROM \"users_info\" WHERE (x > 10)) SELECT * FROM \"ui\""
 
           # Complex CTE
           cte1 = Lustra::SQL.select.from(:users_info).where { a == b }

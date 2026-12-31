@@ -42,9 +42,19 @@ module HavingSpec
       cleared.having("COUNT(*) > 2").to_a.map(&.["bucket"]).should eq(["c"])
     end
 
+    it "keeps the other conditions when a raw condition contains OR" do
+      Lustra::SQL
+        .select("bucket")
+        .from("(VALUES ('a'), ('b'), ('b')) AS items(bucket)")
+        .group_by("bucket")
+        .having("COUNT(*) = 1 OR COUNT(*) = 2")
+        .having { bucket == "b" }
+        .to_a.map(&.["bucket"]).should eq(["b"])
+    end
+
     it "accepts simple string as parameter" do
       r = Lustra::SQL.select.from(:users).having("a = b")
-      r.to_sql.should eq %(SELECT * FROM "users" HAVING a = b)
+      r.to_sql.should eq %(SELECT * FROM "users" HAVING (a = b))
     end
 
     it "transforms Nil to NULL" do
@@ -72,10 +82,10 @@ module HavingSpec
 
     it "allows prepared query" do
       r = Lustra::SQL.select.from(:users).having("a LIKE ?", "hello")
-      r.to_sql.should eq "SELECT * FROM \"users\" HAVING a LIKE 'hello'"
+      r.to_sql.should eq "SELECT * FROM \"users\" HAVING (a LIKE 'hello')"
 
       r = Lustra::SQL.select.from(:users).having("a LIKE ?", "hello")
-      r.to_sql.should eq "SELECT * FROM \"users\" HAVING a LIKE 'hello'"
+      r.to_sql.should eq "SELECT * FROM \"users\" HAVING (a LIKE 'hello')"
     end
 
     it "manages ranges" do
@@ -88,7 +98,7 @@ module HavingSpec
 
     it "prepare query" do
       r = Lustra::SQL.select.from(:users).having("a LIKE ?", "hello")
-      r.to_sql.should eq "SELECT * FROM \"users\" HAVING a LIKE 'hello'"
+      r.to_sql.should eq "SELECT * FROM \"users\" HAVING (a LIKE 'hello')"
     end
 
     it "raises exception with prepared query" do
@@ -100,7 +110,7 @@ module HavingSpec
     it "prepare query with tuple" do
       r = Lustra::SQL.select.from(:users).having("a LIKE :hello AND b LIKE :world",
         hello: "h", world: "w")
-      r.to_sql.should eq "SELECT * FROM \"users\" HAVING a LIKE 'h' AND b LIKE 'w'"
+      r.to_sql.should eq "SELECT * FROM \"users\" HAVING (a LIKE 'h' AND b LIKE 'w')"
     end
 
     it "raises exception if a tuple element is not found" do
@@ -286,10 +296,10 @@ module HavingSpec
 
       it "Not" do
         Lustra::SQL.select.having { not(raw("TRUE")) }
-          .to_sql.should eq(%(SELECT * HAVING NOT TRUE))
+          .to_sql.should eq(%(SELECT * HAVING NOT (TRUE)))
 
         Lustra::SQL.select.having { ~(raw("TRUE")) }
-          .to_sql.should eq(%(SELECT * HAVING NOT TRUE))
+          .to_sql.should eq(%(SELECT * HAVING NOT (TRUE)))
       end
 
       it "Null" do
@@ -301,13 +311,13 @@ module HavingSpec
 
       it "Raw" do
         Lustra::SQL.select.having { raw("Anything") }
-          .to_sql.should eq(%(SELECT * HAVING Anything))
+          .to_sql.should eq(%(SELECT * HAVING (Anything)))
 
         Lustra::SQL.select.having { raw("x > ?", 1) }
-          .to_sql.should eq(%(SELECT * HAVING x > 1))
+          .to_sql.should eq(%(SELECT * HAVING (x > 1)))
 
         Lustra::SQL.select.having { raw("x > :num", num: 2) }
-          .to_sql.should eq(%(SELECT * HAVING x > 2))
+          .to_sql.should eq(%(SELECT * HAVING (x > 2)))
       end
 
       it "Variable" do

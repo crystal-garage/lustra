@@ -38,7 +38,7 @@ module WhereSpec
 
     it "accepts simple string as parameter" do
       r = Lustra::SQL.select.from(:users).where("a = b")
-      r.to_sql.should eq %(SELECT * FROM "users" WHERE a = b)
+      r.to_sql.should eq %(SELECT * FROM "users" WHERE (a = b))
     end
 
     it "accepts NamedTuple argument" do
@@ -85,10 +85,10 @@ module WhereSpec
 
     it "allows prepared query" do
       r = Lustra::SQL.select.from(:users).where("a LIKE ?", "hello")
-      r.to_sql.should eq "SELECT * FROM \"users\" WHERE a LIKE 'hello'"
+      r.to_sql.should eq "SELECT * FROM \"users\" WHERE (a LIKE 'hello')"
 
       r = Lustra::SQL.select.from(:users).where("a LIKE ?", "hello")
-      r.to_sql.should eq "SELECT * FROM \"users\" WHERE a LIKE 'hello'"
+      r.to_sql.should eq "SELECT * FROM \"users\" WHERE (a LIKE 'hello')"
     end
 
     it "manages ranges" do
@@ -101,7 +101,7 @@ module WhereSpec
 
     it "prepare query" do
       r = Lustra::SQL.select.from(:users).where("a LIKE ?", "hello")
-      r.to_sql.should eq "SELECT * FROM \"users\" WHERE a LIKE 'hello'"
+      r.to_sql.should eq "SELECT * FROM \"users\" WHERE (a LIKE 'hello')"
     end
 
     it "raises exception with prepared query" do
@@ -113,15 +113,15 @@ module WhereSpec
     it "prepare query with tuple" do
       r = Lustra::SQL.select.from(:users).where("a LIKE :hello AND b LIKE :world",
         hello: "h", world: "w")
-      r.to_sql.should eq "SELECT * FROM \"users\" WHERE a LIKE 'h' AND b LIKE 'w'"
+      r.to_sql.should eq "SELECT * FROM \"users\" WHERE (a LIKE 'h' AND b LIKE 'w')"
 
       # check escaping `::`
       r = Lustra::SQL.select.from(:users).where("a::text LIKE :hello", hello: "h")
-      r.to_sql.should eq "SELECT * FROM \"users\" WHERE a::text LIKE 'h'"
+      r.to_sql.should eq "SELECT * FROM \"users\" WHERE (a::text LIKE 'h')"
 
       # check escaping the first character because of the regexp solution I used
       r = Lustra::SQL.select.from(:users).where(":text", text: "ok")
-      r.to_sql.should eq "SELECT * FROM \"users\" WHERE 'ok'"
+      r.to_sql.should eq "SELECT * FROM \"users\" WHERE ('ok')"
     end
 
     it "raises exception if a tuple element is not found" do
@@ -365,10 +365,10 @@ module WhereSpec
 
       it "not()" do
         Lustra::SQL.select.where { not(raw("TRUE")) }
-          .to_sql.should eq(%(SELECT * WHERE NOT TRUE))
+          .to_sql.should eq(%(SELECT * WHERE NOT (TRUE)))
 
         Lustra::SQL.select.where { ~(raw("TRUE")) }
-          .to_sql.should eq(%(SELECT * WHERE NOT TRUE))
+          .to_sql.should eq(%(SELECT * WHERE NOT (TRUE)))
       end
 
       it "nil" do
@@ -380,13 +380,13 @@ module WhereSpec
 
       it "raw()" do
         Lustra::SQL.select.where { raw("Anything") }
-          .to_sql.should eq(%(SELECT * WHERE Anything))
+          .to_sql.should eq(%(SELECT * WHERE (Anything)))
 
         Lustra::SQL.select.where { raw("x > ?", 1) }
-          .to_sql.should eq(%(SELECT * WHERE x > 1))
+          .to_sql.should eq(%(SELECT * WHERE (x > 1)))
 
         Lustra::SQL.select.where { raw("x > :num", num: 2) }
-          .to_sql.should eq(%(SELECT * WHERE x > 2))
+          .to_sql.should eq(%(SELECT * WHERE (x > 2)))
       end
 
       it "var()" do
@@ -499,12 +499,12 @@ module WhereSpec
 
       it "supports where.not with template string" do
         r = Lustra::SQL.select.from(:users).where.not("id = ?", 1)
-        r.to_sql.should eq %(SELECT * FROM "users" WHERE NOT id = 1)
+        r.to_sql.should eq %(SELECT * FROM "users" WHERE NOT (id = 1))
       end
 
       it "supports where.not with template string and named parameters" do
         r = Lustra::SQL.select.from(:users).where.not("id = :id", id: 1)
-        r.to_sql.should eq %(SELECT * FROM "users" WHERE NOT id = 1)
+        r.to_sql.should eq %(SELECT * FROM "users" WHERE NOT (id = 1))
       end
 
       it "supports where.not with array conditions" do

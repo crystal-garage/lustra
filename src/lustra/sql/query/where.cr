@@ -240,7 +240,7 @@ module Lustra::SQL::Query::Where
   # query.where { id == 1 }.or("status = :status", status: "active")
   # ```
   def or(template : String, **tuple)
-    or(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw("(#{template})", **tuple)))
+    or(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw(template, **tuple)))
   end
 
   # Build SQL `where OR` condition using a template string with positional parameters.
@@ -249,11 +249,11 @@ module Lustra::SQL::Query::Where
   # query.where { id == 1 }.or("status = ?", "active")
   # ```
   def or(template : String, *args)
-    or(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw("(#{template})", *args)))
+    or(Lustra::Expression::Node::Raw.new(Lustra::Expression.raw(template, *args)))
   end
 
   # :nodoc:
   protected def print_wheres
-    {"WHERE ", @wheres.join(" AND ", &.resolve)}.join unless @wheres.empty?
+    {"WHERE ", @wheres.join(" AND ", &.resolve_condition)}.join unless @wheres.empty?
   end
 end

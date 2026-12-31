@@ -107,4 +107,10 @@ abstract class Lustra::Expression::Node
   end
 
   abstract def resolve : String
+
+  # :nodoc:
+  # Render this node as one full condition, next to `AND`, `OR` or `NOT`.
+  def resolve_condition : String
+    resolve
+  end
 end
