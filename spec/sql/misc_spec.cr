@@ -27,6 +27,31 @@ module SQLMiscSpec
         Lustra::SQL.sanitize("l'hotel").should eq "'l''hotel'"
       end
 
+      it "replaces only names that start with a letter or underscore" do
+        Lustra::SQL.raw("t > '10:30' AND x = :x AND y = :_y", x: 1, _y: 2)
+          .should eq("t > '10:30' AND x = 1 AND y = 2")
+        Lustra::SQL.raw("x::text = :x AND y = '\\:x'", x: "a")
+          .should eq("x::text = 'a' AND y = ':x'")
+      end
+
+      it "allows a question mark with named values or without values" do
+        Lustra::SQL.raw("tags ? 'a' AND x = :x", x: 1).should eq("tags ? 'a' AND x = 1")
+        Lustra::SQL.raw("tags ? 'a' AND t > '10:30'").should eq("tags ? 'a' AND t > '10:30'")
+      end
+
+      it "replaces a question mark inside quotes" do
+        Lustra::SQL.raw("interval '? days'", 7).should eq("interval '7 days'")
+      end
+
+      it "raises when the number of values is wrong" do
+        expect_raises(Lustra::SQL::QueryBuildingError, "Wrong number of values (2 for 1) in: x = ?") do
+          Lustra::SQL.raw("x = ?", 1, 2)
+        end
+        expect_raises(Lustra::SQL::QueryBuildingError, "Wrong number of values (1 for 2) in: x = ? OR y = ?") do
+          Lustra::SQL.raw("x = ? OR y = ?", 1)
+        end
+      end
+
       it "create SQL fragment" do
         Lustra::SQL.raw("SELECT * FROM table WHERE x = ?", "hello").should eq(
           %(SELECT * FROM table WHERE x = 'hello')

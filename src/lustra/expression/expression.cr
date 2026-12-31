@@ -270,14 +270,18 @@ class Lustra::Expression
 
   # See `self.raw`
   # Can pass an array to this version.
+  #
+  # Every `?` takes one value. For the PostgreSQL `?` operator, use named values.
   def self.raw_enum(x : String, args)
-    idx = -1
+    return x if args.empty?
 
-    x.gsub("?") do |_|
-      Lustra::Expression[args[idx += 1]]
-    rescue e : IndexError
-      raise Lustra::ErrorMessages.query_building_error(e.message)
+    expected = x.count('?')
+    if args.size != expected
+      raise Lustra::ErrorMessages.query_building_error("Wrong number of values (#{args.size} for #{expected}) in: #{x}")
     end
+
+    idx = -1
+    x.gsub("?") { Lustra::Expression[args[idx += 1]] }
   end
 
   # If the variable name is a reserved word (e.g. `not`, `var`, `raw`) or if a
@@ -309,9 +313,15 @@ class Lustra::Expression
   # ```
   #
   def self.raw(__template : String, **tuple)
-    __template.gsub(/(^|[^:])\:([a-zA-Z0-9_]+)/) do |_, match|
-      sym = match[2]
-      match[1] + Lustra::Expression[tuple[sym]]
+    __template.gsub(/([:\\]?):([a-zA-Z_]\w*)/) do |text, match|
+      case match[1]
+      when ":" # A cast: `x::text`
+        text
+      when "\\" # An escaped colon: `\:x`
+        text.lchop
+      else
+        Lustra::Expression[tuple[match[2]]]
+      end
     rescue e : KeyError
       raise Lustra::ErrorMessages.query_building_error(e.message)
     end

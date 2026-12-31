@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Conditions with `?` raise an error when the number of values is wrong, as in Rails. Before this fix, extra values were ignored.
+- Named values in conditions work next to a time such as `'10:30'`. As in Rails, a name cannot start with a digit, and `\\:` writes a colon that is not a name.
+- `raw` without values keeps the text as it is, so it can contain the PostgreSQL `?` operator.
 - A list that contains `nil` now matches NULL rows, as in Rails: `where(name: ["Jane", nil])`. Before this fix, it did not find these rows, and `where.not` with such a list found no rows.
 - Times keep their microseconds when they are saved or used in a condition. Before this fix, they were cut to milliseconds, so `where(created_at: user.created_at)` could find no rows.
 - A nilable `Crypto::Bcrypt::Password` or `Lustra.enum` column set to `nil` is now saved as SQL `NULL`. Before this fix, it was saved as an empty string: the password made the record impossible to load, and PostgreSQL rejected the enum.
