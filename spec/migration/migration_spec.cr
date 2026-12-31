@@ -47,6 +47,36 @@ module MigrationSpec
     end
   end
 
+  class PlainExecuteMigration5312357
+    include Lustra::Migration
+
+    def change(dir)
+      create_table("plain_logs") { |t| t.column "name", "string" }
+      execute("INSERT INTO plain_logs (name) VALUES ('up')")
+    end
+  end
+
+  class DirectedExecuteMigration5312358
+    include Lustra::Migration
+
+    def change(dir)
+      dir.up do
+        execute("CREATE TABLE directed_logs (name text)")
+        execute("INSERT INTO directed_logs VALUES ('up')")
+      end
+      dir.down { execute("INSERT INTO directed_logs VALUES ('down')") }
+    end
+  end
+
+  class ConstraintMigration5312359
+    include Lustra::Migration
+
+    def change(dir)
+      dir.up { execute("CREATE TABLE scores (value int[])") }
+      add_containment_check("scores", "value", "{1,2,3}")
+    end
+  end
+
   temporary do
     describe "Migration" do
       it "discover UID from class name" do
@@ -87,6 +117,44 @@ module MigrationSpec
           Migration1.new.apply(Lustra::Migration::Direction::Down)
           Lustra::Reflection::Table.public.where { table_name == "test" }.empty?.should be_true
         end
+      end
+    end
+  end
+
+  describe "Migration#execute" do
+    it "does not roll back when the direction is not given" do
+      temporary do
+        reinit_migration_manager
+        PlainExecuteMigration5312357.new.apply
+
+        expect_raises(Lustra::Migration::IrreversibleMigration, /PlainExecuteMigration5312357/) do
+          PlainExecuteMigration5312357.new.apply(Lustra::Migration::Direction::Down)
+        end
+        Lustra::SQL.select.from("plain_logs").count.should eq(1)
+      end
+    end
+
+    it "runs only the statements of the direction" do
+      temporary do
+        reinit_migration_manager
+        DirectedExecuteMigration5312358.new.apply
+        DirectedExecuteMigration5312358.new.apply(Lustra::Migration::Direction::Down)
+
+        Lustra::SQL.select.from("directed_logs").pluck_col("name").should eq(["up", "down"])
+      end
+    end
+  end
+
+  describe "Migration#add_containment_check" do
+    it "drops the constraint on rollback" do
+      temporary do
+        reinit_migration_manager
+        ConstraintMigration5312359.new.apply
+        constraints = Lustra::SQL.select.from("pg_constraint").where(conname: "scores_value_bounds_check")
+        constraints.count.should eq(1)
+
+        ConstraintMigration5312359.new.apply(Lustra::Migration::Direction::Down)
+        constraints.count.should eq(0)
       end
     end
   end

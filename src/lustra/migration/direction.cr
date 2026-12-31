@@ -36,7 +36,22 @@ module Lustra::Migration
 
     # Run the block given in parameter if the direction is a rollback
     def down(&)
-      yield if down?
+      return unless down?
+
+      previous = @@in_down_block
+      @@in_down_block = true
+      begin
+        yield
+      ensure
+        @@in_down_block = previous
+      end
+    end
+
+    @@in_down_block = false
+
+    # :nodoc:
+    def self.in_down_block? : Bool
+      @@in_down_block
     end
 
     # Return true whether the migration is a rollback

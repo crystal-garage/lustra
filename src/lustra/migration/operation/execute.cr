@@ -2,16 +2,16 @@ require "./operation"
 
 module Lustra::Migration
   class Execute < Operation
-    def initialize(@sql : String, @irreversible : Bool? = false)
+    # Without `down_sql`, the operation cannot be rolled back.
+    def initialize(@sql : String, @down_sql : String? = nil)
     end
 
     def up : Array(String)
-      [@sql].compact
+      [@sql]
     end
 
     def down : Array(String)
-      irreversible! if @irreversible
-      [@sql].compact
+      [@down_sql || irreversible!]
     end
   end
 end

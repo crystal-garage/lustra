@@ -88,8 +88,17 @@ module Lustra::Migration
       raise IrreversibleMigration.new(migration_irreversible(self.class.name))
     end
 
+    # Run an SQL statement.
+    #
+    # Lustra cannot reverse the statement, so a rollback raises
+    # `IrreversibleMigration`. Give the direction to allow the rollback:
+    #
+    # ```
+    # dir.up { execute("CREATE EXTENSION citext") }
+    # dir.down { execute("DROP EXTENSION citext") }
+    # ```
     def execute(sql : String)
-      @operations << Lustra::Migration::Execute.new(sql)
+      add_operation(Lustra::Migration::Execute.new(sql, down_sql: Direction.in_down_block? ? sql : nil))
     end
 
     def add_operation(op : Operation)

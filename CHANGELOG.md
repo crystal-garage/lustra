@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the rollback of a migration raises `IrreversibleMigration` when `change` calls `execute` or `drop_constraint` without a direction, as in Rails. Before, the rollback ran the same SQL again. Put `execute` in a `dir.up { }` or `dir.down { }` block to allow the rollback.
 - `new` and `build` mark the given columns of a new record as changed, as in Rails: `User.new({name: "Jane"}).changed?` returns `true`. Models created with `persisted: true` stay unchanged. `changes` returns `nil` as the old value of these columns.
 - `set` and `update` convert named tuple values to the column type, as `new` does. A column given its current value stays unchanged, also when the values come from a hash.
 - Use `Lustra::SQL::WriteValue` in place of `InsertQuery::Inserable` and `UpdateQuery::Updatable` for inserts and updates.
@@ -41,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed the `with_values` option of `add_column`. PostgreSQL does not support it, so it always failed.
 - Removed `Lustra::Model::Column#set`. Use `column.value = value`, and `column.dirty!` to mark a column as changed when the value is the same.
 - Use `distance_from` in place of `distance_to` and `contained_by?` in place of `within?`. Use `within_distance?` for both `within_radius?` and `nearest_to?`. It includes points at the specified distance.
 - Removed `Lustra::SQL.add_connection(name, url)` and `CollectionBase#add`. Use `Lustra::SQL.init(name, url)` and `collection << item`.
@@ -61,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The rollback of `add_exclusion_constraint` and `add_containment_check` drops the constraint. Before this fix, it tried to add the constraint again and failed.
 - `create_table` with a `schema` creates its indexes and full-text search in that schema. Before this fix, the migration failed.
 - A migration with `full_text_searchable` can be rolled back. Before this fix, the rollback always failed.
 - `add_full_text_searchable` compiles, and it works on a table that has rows.

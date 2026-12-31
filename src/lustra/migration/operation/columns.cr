@@ -13,7 +13,6 @@ module Lustra::Migration
     @default : String?
     @nullable : Bool
 
-    @with_values : Bool
     @comment : String?
 
     def initialize(
@@ -23,7 +22,6 @@ module Lustra::Migration
       @nullable = false,
       @constraint = nil,
       @default = nil,
-      @with_values = false,
       @comment = nil,
     )
       @datatype = Lustra::Migration::Helper.datatype(datatype.to_s)
@@ -32,12 +30,10 @@ module Lustra::Migration
     def up : Array(String)
       constraint = @constraint
       default = @default
-      with_values = @with_values
 
       statements = [[
         "ALTER TABLE", @table, "ADD", @column, @datatype, @nullable ? "NULL" : "NOT NULL",
         constraint ? "CONSTRAINT #{constraint}" : nil, default ? "DEFAULT #{default}" : nil,
-        with_values ? "WITH VALUES" : nil,
       ].compact.join(" ")]
 
       if comment = @comment
@@ -248,7 +244,6 @@ module Lustra::Migration::Helper
     nullable = false,
     constraint = nil,
     default = nil,
-    with_values = false,
     comment : String? = nil,
   )
     add_operation(
@@ -259,7 +254,6 @@ module Lustra::Migration::Helper
         nullable,
         constraint,
         default,
-        with_values,
         comment
       )
     )
