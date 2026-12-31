@@ -34,24 +34,25 @@ module Lustra::Migration
       self == Up
     end
 
-    # Run the block given in parameter if the direction is a rollback
+    # Run the block given in parameter if the direction is a rollback.
+    # The operations in the block run as written: in order and not reversed.
     def down(&)
       return unless down?
 
-      previous = @@in_down_block
-      @@in_down_block = true
+      previous = @@down_block
+      @@down_block = DownBlock.new
       begin
         yield
       ensure
-        @@in_down_block = previous
+        @@down_block = previous
       end
     end
 
-    @@in_down_block = false
+    @@down_block = nil.as(DownBlock?)
 
     # :nodoc:
-    def self.in_down_block? : Bool
-      @@in_down_block
+    def self.down_block : DownBlock?
+      @@down_block
     end
 
     # Return true whether the migration is a rollback

@@ -98,12 +98,18 @@ module Lustra::Migration
     # dir.down { execute("DROP EXTENSION citext") }
     # ```
     def execute(sql : String)
-      add_operation(Lustra::Migration::Execute.new(sql, down_sql: Direction.in_down_block? ? sql : nil))
+      add_operation(Lustra::Migration::Execute.new(sql))
     end
 
     def add_operation(op : Operation)
       op.migration = self
-      @operations << op
+
+      if block = Direction.down_block
+        @operations << block if block.operations.empty?
+        block.operations << op
+      else
+        @operations << op
+      end
     end
 
     abstract def change(dir)

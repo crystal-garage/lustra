@@ -68,6 +68,23 @@ module MigrationSpec
     end
   end
 
+  class DownBlockMigration5312360
+    include Lustra::Migration
+
+    def change(dir)
+      dir.up { execute("CREATE TABLE down_logs (name text)") }
+
+      dir.down do
+        add_column "down_logs", "note", "text", nullable: true
+        execute("INSERT INTO down_logs VALUES ('first', 'a')")
+        execute("INSERT INTO down_logs VALUES ('second', 'b')")
+      end
+
+      # A rollback starts from the end, so this column is dropped before the block runs.
+      add_column "down_logs", "extra", "text", nullable: true
+    end
+  end
+
   class ConstraintMigration5312359
     include Lustra::Migration
 
@@ -141,6 +158,21 @@ module MigrationSpec
         DirectedExecuteMigration5312358.new.apply(Lustra::Migration::Direction::Down)
 
         Lustra::SQL.select.from("directed_logs").pluck_col("name").should eq(["up", "down"])
+      end
+    end
+  end
+
+  describe "Migration::Direction#down" do
+    it "runs the block as written" do
+      temporary do
+        reinit_migration_manager
+        DownBlockMigration5312360.new.apply
+        DownBlockMigration5312360.new.apply(Lustra::Migration::Direction::Down)
+
+        Lustra::SQL.select.from("down_logs").to_a.should eq([
+          {"name" => "first", "note" => "a"},
+          {"name" => "second", "note" => "b"},
+        ])
       end
     end
   end
