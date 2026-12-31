@@ -1,5 +1,13 @@
 module Lustra::SQL
-  class Error < Exception; end
+  class Error < Exception
+    # The SQL of the failed query. It contains the values, so take care when you
+    # send it to a log or an error tracker.
+    getter sql : String?
+
+    def initialize(message : String? = nil, cause : Exception? = nil, @sql = nil)
+      super(message, cause)
+    end
+  end
 
   class QueryBuildingError < Error; end
 

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The message of `Lustra::SQL::Error` no longer contains the SQL, as in Rails, so the values of a query do not reach logs and error trackers. The SQL is in `error.sql`, and the debug log shows failed queries.
 - **Breaking:** operations in a `dir.down { }` block run as written, as in Rails. Before, they ran in reverse order, and operations other than `execute` were reversed: `dir.down { add_column ... }` dropped the column.
 - **Breaking:** the rollback of a migration raises `IrreversibleMigration` when `change` calls `execute` or `drop_constraint` without a direction, as in Rails. Before, the rollback ran the same SQL again. Put `execute` in a `dir.up { }` or `dir.down { }` block to allow the rollback.
 - `new` and `build` mark the given columns of a new record as changed, as in Rails: `User.new({name: "Jane"}).changed?` returns `true`. Models created with `persisted: true` stay unchanged. `changes` returns `nil` as the old value of these columns.

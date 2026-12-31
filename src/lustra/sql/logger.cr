@@ -63,11 +63,8 @@ module Lustra::SQL::Logger
 
     o
   rescue e
-    error = [e.class.name, e.message].compact.join(": ")
+    Log.debug { "[FAILED] #{SQL::Logger.colorize_query(sql)}" }
 
-    raise Lustra::SQL::Error.new(
-      message: [error, "Error caught, last query was:", Lustra::SQL::Logger.colorize_query(sql)].join("\n"),
-      cause: e
-    )
+    raise Lustra::SQL::Error.new([e.class.name, e.message].compact.join(": "), cause: e, sql: sql)
   end
 end
