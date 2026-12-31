@@ -21,6 +21,19 @@ module MigrationSpec
     end
   end
 
+  class ConcurrentIndexMigration < MigrationByFile
+    disable_ddl_transaction!
+
+    def uid : Int64
+      5312361_i64
+    end
+
+    def change(dir)
+      dir.up { execute("CREATE INDEX CONCURRENTLY concurrent_index ON concurrent_items (name)") }
+      dir.down { execute("DROP INDEX CONCURRENTLY concurrent_index") }
+    end
+  end
+
   class Migration1
     include Lustra::Migration
 
@@ -187,6 +200,71 @@ module MigrationSpec
 
         ConstraintMigration5312359.new.apply(Lustra::Migration::Direction::Down)
         constraints.count.should eq(0)
+      end
+    end
+  end
+
+  describe "Migration#disable_ddl_transaction!" do
+    it "applies and rolls back outside a transaction, also when there are views" do
+      steps = [] of String
+      manager = TestManager.new
+      manager.add(ConcurrentIndexMigration.new)
+      manager.add(RecordingMigration.new(5312362_i64, steps))
+      Lustra::SQL.execute("CREATE TABLE concurrent_items (name text)")
+      Lustra::View.register(:concurrent_view) { |view| view.query "SELECT name FROM concurrent_items" }
+      indexes = Lustra::SQL.select.from("pg_indexes").where(indexname: "concurrent_index")
+
+      manager.apply_all
+      indexes.count.should eq(1)
+      steps.should eq(["up 5312362"])
+      Lustra::SQL.select.from("concurrent_view").count.should eq(0)
+
+      manager.apply_to(-2)
+      indexes.count.should eq(0)
+      manager.migrations_up.should be_empty
+    ensure
+      Lustra::View.clear
+      Lustra::SQL.execute("DROP TABLE concurrent_items CASCADE")
+      Lustra::SQL.delete("__lustra_metadatas").where { value.in?(["5312361", "5312362"]) }.execute
+    end
+  end
+
+  describe "Migration::Manager lock" do
+    it "raises while another process runs migrations" do
+      steps = [] of String
+      manager = TestManager.new
+      manager.add(RecordingMigration.new(1_i64, steps))
+
+      DB.open(Lustra::SQL::ConnectionPool.uri("default")) do |other|
+        other.using_connection do |connection|
+          connection.scalar("SELECT pg_advisory_lock(#{Lustra::Migration::Manager::LOCK_KEY})")
+
+          expect_raises(Lustra::Migration::ConcurrentMigrationError) { manager.apply_all }
+          expect_raises(Lustra::Migration::ConcurrentMigrationError) { manager.up(1_i64) }
+          expect_raises(Lustra::Migration::ConcurrentMigrationError) { manager.down(1_i64) }
+          expect_raises(Lustra::Migration::ConcurrentMigrationError) { manager.apply_to(1) }
+          steps.should be_empty
+
+          connection.scalar("SELECT pg_advisory_unlock(#{Lustra::Migration::Manager::LOCK_KEY})")
+          manager.up(1_i64)
+          manager.down(1_i64)
+          connection.scalar("SELECT pg_try_advisory_lock(#{Lustra::Migration::Manager::LOCK_KEY})").should be_true
+        end
+      end
+    end
+
+    it "skips the migrations that another process applied" do
+      temporary do
+        steps = [] of String
+        managers = Array.new(2) do
+          TestManager.new.tap do |manager|
+            manager.add(RecordingMigration.new(1_i64, steps))
+            manager.ensure_ready
+          end
+        end
+
+        managers.each(&.apply_all)
+        steps.should eq(["up 1"])
       end
     end
   end

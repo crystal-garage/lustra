@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `Model#modified?`, which returns `true` for new records and records with unsaved changes.
 - Added typed `Collection#sum` and the `after?` and `before?` expression predicates.
 - Added the `db dump` and `db load` CLI commands. `db dump` writes the schema and the applied migrations, without other data, to `src/db/structure.sql`. `db load` loads that file into an empty database. Use `--file` to select a different file. Both commands use the default connection and need `pg_dump` and `psql` on `PATH`.
+- Added `disable_ddl_transaction!` for migrations, as in Rails. It runs a migration outside a transaction, for example for `CREATE INDEX CONCURRENTLY`.
+- Only one process at a time can run migrations on a database. A second one raises `Lustra::Migration::ConcurrentMigrationError`, as in Rails.
 
 ### Changed
 

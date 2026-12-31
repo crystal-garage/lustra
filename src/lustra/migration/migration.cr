@@ -65,6 +65,32 @@ module Lustra::Migration
   # This error is raised when you try to revert an irreversible migration.
   class IrreversibleMigration < Exception; end
 
+  # This error is raised when another process runs migrations on the same database.
+  class ConcurrentMigrationError < Exception; end
+
+  # Run this migration outside a transaction, for statements that PostgreSQL does
+  # not accept inside one. If the migration fails, the statements that already ran
+  # stay applied, so keep one statement in such a migration.
+  #
+  # ```
+  # class AddIndexToUsers
+  #   include Lustra::Migration
+  #
+  #   disable_ddl_transaction!
+  #
+  #   def change(dir)
+  #     dir.up { execute("CREATE INDEX CONCURRENTLY users_email ON users (email)") }
+  #     dir.down { execute("DROP INDEX CONCURRENTLY users_email") }
+  #   end
+  # end
+  # ```
+  macro disable_ddl_transaction!
+    # :nodoc:
+    def disable_ddl_transaction? : Bool
+      true
+    end
+  end
+
   module Helper
     TYPE_MAPPING = {
       "string" => "text",
@@ -114,36 +140,47 @@ module Lustra::Migration
 
     abstract def change(dir)
 
+    # :nodoc:
+    def disable_ddl_transaction? : Bool
+      false
+    end
+
     # This will apply the migration in a given direction (up or down)
     def apply(dir : Direction = Lustra::Migration::Direction::Up)
       Lustra::Migration::Manager.instance.ensure_ready
 
-      Lustra::SQL.transaction do
-        Log.info { "[#{dir}] #{self.class.name}" }
+      if disable_ddl_transaction?
+        run_change(dir)
+      else
+        Lustra::SQL.transaction { run_change(dir) }
+      end
 
-        # If the migration is called twice (e.g. in specs), ensure operations are
-        # cleaned up before trying again.
-        @operations.clear
+      self
+    end
 
-        change(dir)
+    private def run_change(dir : Direction)
+      Log.info { "[#{dir}] #{self.class.name}" }
 
-        dir.up do
-          @operations.each do |op|
-            op.up.each { |x| Lustra::SQL.execute(x.as(String)) }
-          end
+      # If the migration is called twice (e.g. in specs), ensure operations are
+      # cleaned up before trying again.
+      @operations.clear
 
-          SQL.insert("__lustra_metadatas", {metatype: "migration", value: uid.to_s}).execute
+      change(dir)
+
+      dir.up do
+        @operations.each do |op|
+          op.up.each { |x| Lustra::SQL.execute(x.as(String)) }
         end
 
-        dir.down do
-          @operations.reverse_each do |op|
-            op.down.each { |x| Lustra::SQL.execute(x.as(String)) }
-          end
+        SQL.insert("__lustra_metadatas", {metatype: "migration", value: uid.to_s}).execute
+      end
 
-          SQL.delete("__lustra_metadatas").where({metatype: "migration", value: uid.to_s}).execute
+      dir.down do
+        @operations.reverse_each do |op|
+          op.down.each { |x| Lustra::SQL.execute(x.as(String)) }
         end
 
-        self
+        SQL.delete("__lustra_metadatas").where({metatype: "migration", value: uid.to_s}).execute
       end
     end
   end

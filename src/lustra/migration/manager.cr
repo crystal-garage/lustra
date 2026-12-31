@@ -14,6 +14,10 @@ class Lustra::Migration::Manager
   # Used to migrate between metadata version, in case we need it in the future.
   METADATA_VERSION = "1"
 
+  # :nodoc:
+  # The key of the PostgreSQL advisory lock. PostgreSQL keeps these locks per database.
+  LOCK_KEY = 7_815_128_326_459_425_377_i64
+
   # To access to the manager
   #
   # ```
@@ -68,8 +72,10 @@ class Lustra::Migration::Manager
   # A negative version rolls back that many applied migrations without
   # filling gaps in the migration history.
   def apply_to(version, direction = :both)
-    ensure_ready
+    with_lock { apply_to_version(version, direction) }
+  end
 
+  private def apply_to_version(version, direction)
     target = version < 0 ? rollback_target(version) : version
     upgrades, downgrades = @migrations.map(&.uid).partition { |uid| uid <= target }
     upgrades.reject! { |uid| @migrations_up.includes?(uid) }
@@ -100,21 +106,52 @@ class Lustra::Migration::Manager
 
   # Apply all the migrations not yet applied.
   def apply_all
-    ensure_ready
+    with_lock do
+      pending = @migrations.reject { |migration| commited?(migration) }.sort_by!(&.uid)
+      connections = Lustra::View.migration_connections
 
-    connections = Lustra::View.migration_connections
-    return apply_pending if connections.empty?
-
-    # Commit the migration connection first so a failed migration commit
-    # still rolls back the named connections' view changes.
-    apply_with_views(connections)
+      if connections.empty?
+        apply_batch(pending)
+      else
+        # The views are replaced in a transaction, so a migration that cannot
+        # run in one gets its own batch and leaves the views in place.
+        batches = pending.chunks(&.disable_ddl_transaction?)
+        batches << {false, [] of Lustra::Migration} if batches.empty? || batches.last[0]
+        batches.each do |outside_transaction, batch|
+          outside_transaction ? apply_batch(batch) : apply_with_views(connections.dup, batch)
+        end
+      end
+    end
   end
 
-  private def apply_with_views(connections : Array(String)) : Nil
+  # Only one process can run migrations on a database at a time.
+  private def with_lock(&) : Nil
+    Lustra::SQL::ConnectionPool.with_connection("default") do |cnx|
+      # PostgreSQL releases a transaction lock itself, also after an error.
+      in_transaction = cnx._in_transaction?
+      function = in_transaction ? "pg_try_advisory_xact_lock" : "pg_try_advisory_lock"
+
+      unless Lustra::SQL.select("#{function}(#{LOCK_KEY})").scalar(Bool)
+        raise ConcurrentMigrationError.new("Cannot run migrations because another process is running migrations.")
+      end
+
+      begin
+        # Another process can apply migrations before this one gets the lock.
+        @loaded ? refresh : ensure_ready
+        yield
+      ensure
+        Lustra::SQL.execute("SELECT pg_advisory_unlock(#{LOCK_KEY})") unless in_transaction || cnx.closed?
+      end
+    end
+  end
+
+  # Commit the migration connection first so a failed migration commit
+  # still rolls back the named connections' view changes.
+  private def apply_with_views(connections : Array(String), batch : Array(Lustra::Migration)) : Nil
     if connection = connections.pop?
       completed = false
       Lustra::SQL.with_savepoint(connection_name: connection) do
-        apply_with_views(connections)
+        apply_with_views(connections, batch)
         completed = true
       end
       # An explicit rollback must also abort the other connections.
@@ -131,15 +168,12 @@ class Lustra::Migration::Manager
     end
 
     Lustra::View.apply(:drop)
-    apply_pending
+    apply_batch(batch)
     Lustra::View.apply(:create)
   end
 
-  private def apply_pending
-    list_of_migrations = @migrations.sort { |a, b| a.uid <=> b.uid }
-    list_of_migrations.reject! { |x| @migrations_up.includes?(x.uid) }
-
-    list_of_migrations.each do |migration|
+  private def apply_batch(batch : Array(Lustra::Migration)) : Nil
+    batch.each do |migration|
       migration.apply
       @migrations_up.add(migration.uid)
     end
@@ -211,20 +245,24 @@ class Lustra::Migration::Manager
   def up(number : Int64) : Nil
     m = find(number)
 
-    raise migration_already_up(number) if migrations_up.includes?(number)
+    with_lock do
+      raise migration_already_up(number) if migrations_up.includes?(number)
 
-    m.apply
-    @migrations_up.add(m.uid)
+      m.apply
+      @migrations_up.add(m.uid)
+    end
   end
 
   # Force down a migration; throw error if the mgiration is already down
   def down(number : Int64) : Nil
     m = find(number)
 
-    raise migration_already_down(number) unless migrations_up.includes?(number)
+    with_lock do
+      raise migration_already_down(number) unless migrations_up.includes?(number)
 
-    m.apply(Lustra::Migration::Direction::Down)
-    @migrations_up.delete(m.uid)
+      m.apply(Lustra::Migration::Direction::Down)
+      @migrations_up.delete(m.uid)
+    end
   end
 
   # Print out the status ( up | down ) of all migrations found by the manager.
