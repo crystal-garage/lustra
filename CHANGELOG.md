@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Records returned by `has_many` and `has_one` know their parent, like the automatic `inverse_of` in Rails: `user.posts.first!.user` returns `user` itself without a query. A `belongs_to` with `touch:` still loads its own copy.
 - Added `saved_changes`, `saved_changes?`, and `saved_change_to_attribute?`, as in Rails. They return what the last save wrote, also in `after` callbacks.
 - Added `Lustra::SQL.notify(channel, payload)`, which sends a PostgreSQL notification.
+- `Bool` columns define a predicate method, as in Rails: `column active : Bool` adds `active?`, which returns `false` for `nil`. An existing method with this name is kept.
 - Added `Model#modified?`, which returns `true` for new records and records with unsaved changes.
 - Added typed `Collection#sum` and the `after?` and `before?` expression predicates.
 - Added the `db dump` and `db load` CLI commands. `db dump` writes the schema and the applied migrations, without other data, to `src/db/structure.sql`. `db load` loads that file into an empty database. Use `--file` to select a different file. Both commands use the default connection and need `pg_dump` and `psql` on `PATH`.

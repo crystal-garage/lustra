@@ -133,6 +133,9 @@ module Lustra::Model::HasColumns
   #   column nullable_column : String?
   # end
   # ```
+  # A `Bool` or `Bool?` column also gets a predicate method: `column active : Bool`
+  # defines `active?`. An existing method with this name is kept.
+  #
   # options:
   #
   # * `primary : Bool`: Let Lustra ORM know which column is the primary key.
@@ -280,6 +283,13 @@ module Lustra::Model::HasColumns
       def {{ var_name }}=(x : {{ type }})
         @{{ var_name }}_column.value = x
       end
+
+      {% if type.resolve.union_types.reject { |t| t == Nil } == [Bool] && !@type.has_method?("#{var_name}?") %}
+        # Returns `true` if the value of the `{{ var_name }}` column is `true`, and `false` if it is `false` or `nil`.
+        def {{ var_name }}? : Bool
+          @{{ var_name }}_column.value == true
+        end
+      {% end %}
 
       {% if settings[:primary] %}
         # :nodoc:

@@ -8,6 +8,17 @@ module ModelSpec
     column name : String
   end
 
+  class ModelWithOwnPredicate
+    include Lustra::Model
+
+    column active : Bool
+    column persisted : Bool
+
+    def active? : Bool
+      !active
+    end
+  end
+
   struct Money
     getter cents : Int64
 
@@ -689,6 +700,20 @@ module ModelSpec
           u2 = User.query.first!
           u2.active.should be_nil
         end
+      end
+
+      it "defines a predicate method for Bool columns" do
+        User.new({active: true}).active?.should be_true
+        User.new({active: false}).active?.should be_false
+        User.new({active: nil}).active?.should be_false
+        Post.new({published: true}).published?.should be_true
+        User.new.responds_to?(:first_name?).should be_false
+      end
+
+      it "keeps an existing predicate method" do
+        model = ModelWithOwnPredicate.new({active: true, persisted: true})
+        model.active?.should be_false
+        model.persisted?.should be_false
       end
 
       it "should not try to update the model if there's nothing to update" do
