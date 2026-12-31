@@ -317,9 +317,10 @@ module Lustra::Model::HasColumns
       o = super
 
       {% for name, settings in COLUMNS %}
-        if @{{ settings[:crystal_variable_name] }}_column.defined? &&
-           @{{ settings[:crystal_variable_name] }}_column.changed?
-          o[{{ settings[:db_column_name] }}] = @{{ settings[:crystal_variable_name] }}_column.to_sql_value
+        {% column = "@#{settings[:crystal_variable_name]}_column".id %}
+
+        if {{ column }}.defined? && {{ column }}.changed?
+          o[{{ settings[:db_column_name] }}] = {{ column }}.to_sql_value
         end
       {% end %}
 
