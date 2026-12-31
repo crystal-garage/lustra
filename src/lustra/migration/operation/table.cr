@@ -174,7 +174,7 @@ module Lustra::Migration
           "INDEX",
           x.name,
           "ON",
-          self.name,
+          full_name,
           (x.using ? "USING #{x.using}" : nil),
           "(#{x.fields.join(", ")})",
         ].compact.join(" ")

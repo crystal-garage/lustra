@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `create_table` with a `schema` creates its indexes and full-text search in that schema. Before this fix, the migration failed.
+- A migration with `full_text_searchable` can be rolled back. Before this fix, the rollback always failed.
+- `add_full_text_searchable` compiles, and it works on a table that has rows.
 - Full-text `search` accepts any text. Before this fix, a word that ended with a backslash, or an empty quoted word, raised a database error.
 - A nilable `JSON::Any` column set to `nil` is now saved as SQL `NULL`, as in Rails. Before this fix, it was saved as a JSON `null`. Use `JSON::Any.new(nil)` to save a JSON `null`.
 - Nilable columns of a `json_serializable_converter` type accept `nil` and load NULL values. Before this fix, they raised an error.

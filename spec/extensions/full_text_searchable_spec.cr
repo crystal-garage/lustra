@@ -26,9 +26,64 @@ module FullTextSearchableSpec
     end
   end
 
+  class CreateNotesMigration5312355
+    include Lustra::Migration
+
+    def change(dir)
+      dir.up { execute("CREATE SCHEMA archive") }
+
+      create_table "notes", schema: "archive" do |t|
+        t.column "title", "string"
+        t.full_text_searchable on: "title"
+      end
+    end
+  end
+
+  class AddSearchToArticlesMigration5312356
+    include Lustra::Migration
+
+    def change(dir)
+      dir.up do
+        execute("CREATE TABLE articles (id bigserial PRIMARY KEY, title text)")
+        execute("INSERT INTO articles (title) VALUES ('Hello')")
+      end
+
+      add_full_text_searchable "articles", on: [{"title", 'A'}]
+    end
+  end
+
   def self.reinit
     reinit_migration_manager
     CreateSeriesMigration5312354.new.apply
+  end
+
+  describe "migrations" do
+    it "creates and rolls back a searchable table in another schema" do
+      temporary do
+        reinit_migration_manager
+        CreateNotesMigration5312355.new.apply
+        Lustra::SQL.insert("archive.notes", {title: "Hello"}).execute
+        Lustra::SQL.select.from("archive.notes")
+          .where("full_text_vector @@ to_tsquery('hello')").count.should eq(1)
+
+        CreateNotesMigration5312355.new.apply(Lustra::Migration::Direction::Down)
+        Lustra::SQL.select.from("pg_tables").where(schemaname: "archive").count.should eq(0)
+        Lustra::SQL.select.from("pg_proc").where(proname: "tsv_trigger_notes").count.should eq(0)
+      end
+    end
+
+    it "adds and removes search on a table with rows" do
+      temporary do
+        reinit_migration_manager
+        AddSearchToArticlesMigration5312356.new.apply
+        Lustra::SQL.select.from("articles")
+          .where("full_text_vector @@ to_tsquery('hello')").count.should eq(1)
+
+        AddSearchToArticlesMigration5312356.new.apply(Lustra::Migration::Direction::Down)
+        Lustra::SQL.insert("articles", {title: "World"}).execute
+        Lustra::SQL.select.from("articles").fetch_first!.keys.should eq(["id", "title"])
+      end
+    end
   end
 
   describe "test tsv searchable" do

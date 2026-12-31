@@ -77,7 +77,10 @@ class Lustra::Migration::FullTextSearchableOperation < Lustra::Migration::Operat
   end
 
   private def print_delete_trigger
-    ["DROP FUNCTION #{function_name}()", "DROP TRIGGER #{trigger_name}"]
+    [
+      "DROP TRIGGER #{trigger_name} ON #{table}",
+      "DROP FUNCTION #{function_name}()",
+    ]
   end
 
   def up : Array(String)
@@ -100,9 +103,10 @@ module Lustra::Migration::FullTextSearchableHelpers
     trigger_name = nil,
     function_name = nil,
   )
-    add_column(table, column_name, "tsvector")
+    # Existing rows are filled after the column is added.
+    add_column(table, column_name, "tsvector", nullable: true)
     create_index(table, column_name, using: "gin")
-    migration.add_operation(
+    add_operation(
       Lustra::Migration::FullTextSearchableOperation.new(
         table,
         on,
@@ -127,11 +131,11 @@ module Lustra::Migration::FullTextSearchableTableHelpers
 
     migration.try(&.add_operation(
       Lustra::Migration::FullTextSearchableOperation.new(
-        name,
+        full_name,
         on,
         catalog,
-        trigger_name,
-        function_name,
+        trigger_name || "tsv_update_#{name}",
+        function_name || "tsv_trigger_#{name}",
         column_name
       )
     ))
