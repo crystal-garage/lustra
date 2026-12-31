@@ -189,7 +189,7 @@ module Lustra::Model
   # inherits from `CollectionBase(MyModel)`.
   #
   # Collections are instantiated using the `Model.query` method.
-  class CollectionBase(T)
+  abstract class CollectionBase(T)
     # T can include subclasses. Resolve its declared name in macros because
     # Crystal cannot read COLUMNS or RELATIONS from a virtual type.
     include Enumerable(T)

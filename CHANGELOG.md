@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Lustra::Model::CollectionBase` is now an abstract class. Create collections with `Model.query`, not with `CollectionBase(Model).new`.
 - **Breaking:** `query[0..1]` returns two records, like an array. Before, it returned one. Use `query[0...1]` for the old result. Ranges without a begin or an end, such as `query[3..]`, also work.
 - `migrate` leaves the views as they are when no migration is pending. A new or changed view needs a migration, which can be empty, to take effect. Before, each `migrate` dropped and rebuilt all views, also materialized views.
 - Migrations quote column names, so `create_table` and the column helpers accept reserved words such as `order`. PostgreSQL now keeps capital letters: `userId` was created as `userid` before.
