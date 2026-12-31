@@ -196,6 +196,21 @@ module TransactionSpec
       called.should eq(["outer"])
     end
 
+    it "runs every callback and then raises the first error" do
+      called = [] of String
+
+      expect_raises(Exception, "first") do
+        Lustra::SQL.transaction do
+          Lustra::SQL.after_commit { raise "first" }
+          Lustra::SQL.after_commit { called << "second" }
+          Lustra::SQL.after_commit { raise "third" }
+          Lustra::SQL.after_commit { called << "fourth" }
+        end
+      end
+
+      called.should eq(["second", "fourth"])
+    end
+
     it "executes the callback code when transaction is commited" do
       is_called = false
 

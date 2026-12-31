@@ -93,11 +93,24 @@ module Lustra::SQL::Transaction
             # Remove the list from the global hash and execute after commit.
             # This prevents the proc from being called twice if a new Lustra
             # transaction is opened inside the `after_commit` block.
-            callbacks.try(&.each(&.call(cnx)))
+            run_commit_callbacks(callbacks, cnx) if callbacks
           end
         end
       end
     end
+  end
+
+  # The data is committed, so an error in one callback must not skip the others.
+  private def run_commit_callbacks(callbacks, connection)
+    error = nil
+
+    callbacks.each do |callback|
+      callback.call(connection)
+    rescue e
+      error ||= e
+    end
+
+    raise error if error
   end
 
   # Undo later saves first, including repeated saves of the same model.
@@ -150,6 +163,8 @@ module Lustra::SQL::Transaction
   #
   # If the transaction fails and rolls back, the callback won't be called.
   #
+  # If a callback raises an error, the other callbacks still run. The first
+  # error is raised after that.
   def after_commit(connection : String = "default", &block : DB::Connection -> Nil)
     Lustra::SQL::ConnectionPool.with_connection(connection) do |cnx|
       if cnx._in_transaction?

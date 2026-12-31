@@ -35,7 +35,7 @@ module Lustra::SQL::Logger
   end
 
   def self.display_mn_sec(x) : String
-    mn = x.to_i / 60
+    mn = x.to_i // 60
     sc = x.to_i % 60
 
     {mn > 9 ? mn : "0#{mn}", sc > 9 ? sc : "0#{sc}"}.join("mn") + "s"

@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An error in an `after_commit` callback no longer skips the callbacks after it. All callbacks run, and then the first error is raised.
+- The debug log shows the time of a query that takes more than a minute correctly: `01mn30s`, not `01.5mn30s`.
 - `last`, `query[index]`, and `query[range]` keep the limit and the offset of the query, as in Rails. Before this fix, `limit(2).last` returned the last row of the table, and `offset(1)[0]` returned the first one. A negative index raises `ArgumentError`.
 - The rollback of `add_exclusion_constraint` and `add_containment_check` drops the constraint. Before this fix, it tried to add the constraint again and failed.
 - `create_table` with a `schema` creates its indexes and full-text search in that schema. Before this fix, the migration failed.

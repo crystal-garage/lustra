@@ -5,6 +5,11 @@ private class MessageLessSQLLogError < Exception
 end
 
 describe Lustra::SQL::Logger do
+  it "shows long query times in minutes and seconds" do
+    Lustra::SQL::Logger.display_time(90.4).should eq("01mn30s")
+    Lustra::SQL::Logger.display_time(605.0).should eq("10mn05s")
+  end
+
   it "includes the original exception type and message" do
     cause = Exception.new("connection failed")
 
