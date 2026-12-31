@@ -32,20 +32,20 @@ module Lustra::Migration
       default = @default
 
       statements = [[
-        "ALTER TABLE", @table, "ADD", @column, @datatype, @nullable ? "NULL" : "NOT NULL",
+        "ALTER TABLE", @table, "ADD", quote_column(@column), @datatype, @nullable ? "NULL" : "NOT NULL",
         constraint ? "CONSTRAINT #{constraint}" : nil, default ? "DEFAULT #{default}" : nil,
       ].compact.join(" ")]
 
       if comment = @comment
         esc = comment.gsub("'", "''")
-        statements << "COMMENT ON COLUMN #{@table}.#{@column} IS '#{esc}'"
+        statements << "COMMENT ON COLUMN #{@table}.#{quote_column(@column)} IS '#{esc}'"
       end
 
       statements
     end
 
     def down : Array(String)
-      ["ALTER TABLE #{@table} DROP #{@column}"]
+      ["ALTER TABLE #{@table} DROP #{quote_column(@column)}"]
     end
   end
 
@@ -59,11 +59,11 @@ module Lustra::Migration
     end
 
     def up : Array(String)
-      ["ALTER TABLE #{@table} DROP #{@column}"]
+      ["ALTER TABLE #{@table} DROP #{quote_column(@column)}"]
     end
 
     def down : Array(String)
-      ["ALTER TABLE #{@table} ADD #{@column} #{@datatype}"]
+      ["ALTER TABLE #{@table} ADD #{quote_column(@column)} #{@datatype}"]
     end
   end
 
@@ -76,11 +76,11 @@ module Lustra::Migration
     end
 
     def up : Array(String)
-      ["ALTER TABLE #{@table} RENAME COLUMN #{@old_column_name} TO #{@new_column_name};"]
+      ["ALTER TABLE #{@table} RENAME COLUMN #{quote_column(@old_column_name)} TO #{quote_column(@new_column_name)};"]
     end
 
     def down : Array(String)
-      ["ALTER TABLE #{@table} RENAME COLUMN #{@new_column_name} TO #{@old_column_name};"]
+      ["ALTER TABLE #{@table} RENAME COLUMN #{quote_column(@new_column_name)} TO #{quote_column(@old_column_name)};"]
     end
   end
 
@@ -101,11 +101,11 @@ module Lustra::Migration
     end
 
     def up : Array(String)
-      ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} SET DATA TYPE #{@new_column_type};"]
+      ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} SET DATA TYPE #{@new_column_type};"]
     end
 
     def down : Array(String)
-      ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} SET DATA TYPE #{@old_column_type};"]
+      ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} SET DATA TYPE #{@old_column_type};"]
     end
   end
 
@@ -123,13 +123,13 @@ module Lustra::Migration
 
       # If setting NOT NULL and a default value is provided, update existing NULLs first
       if !@null && @default_value
-        statements << "UPDATE #{@table} SET #{@column_name} = #{@default_value} WHERE #{@column_name} IS NULL;"
+        statements << "UPDATE #{@table} SET #{quote_column(@column_name)} = #{@default_value} WHERE #{quote_column(@column_name)} IS NULL;"
       end
 
       if @null
-        statements << "ALTER TABLE #{@table} ALTER COLUMN #{@column_name} DROP NOT NULL;"
+        statements << "ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} DROP NOT NULL;"
       else
-        statements << "ALTER TABLE #{@table} ALTER COLUMN #{@column_name} SET NOT NULL;"
+        statements << "ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} SET NOT NULL;"
       end
 
       statements
@@ -137,9 +137,9 @@ module Lustra::Migration
 
     def down : Array(String)
       if @null
-        ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} SET NOT NULL;"]
+        ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} SET NOT NULL;"]
       else
-        ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} DROP NOT NULL;"]
+        ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} DROP NOT NULL;"]
       end
     end
   end
@@ -188,17 +188,17 @@ module Lustra::Migration
 
     def up : Array(String)
       if to = @to
-        ["COMMENT ON COLUMN #{@table}.#{@column_name} IS '#{esc(to)}';"]
+        ["COMMENT ON COLUMN #{@table}.#{quote_column(@column_name)} IS '#{esc(to)}';"]
       else
-        ["COMMENT ON COLUMN #{@table}.#{@column_name} IS NULL;"]
+        ["COMMENT ON COLUMN #{@table}.#{quote_column(@column_name)} IS NULL;"]
       end
     end
 
     def down : Array(String)
       if from = @from
-        ["COMMENT ON COLUMN #{@table}.#{@column_name} IS '#{esc(from)}';"]
+        ["COMMENT ON COLUMN #{@table}.#{quote_column(@column_name)} IS '#{esc(from)}';"]
       else
-        ["COMMENT ON COLUMN #{@table}.#{@column_name} IS NULL;"]
+        ["COMMENT ON COLUMN #{@table}.#{quote_column(@column_name)} IS NULL;"]
       end
     end
   end
@@ -219,17 +219,17 @@ module Lustra::Migration
 
     def up : Array(String)
       if to = @to
-        ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} SET DEFAULT #{to};"]
+        ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} SET DEFAULT #{to};"]
       else
-        ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} DROP DEFAULT;"]
+        ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} DROP DEFAULT;"]
       end
     end
 
     def down : Array(String)
       if from = @from
-        ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} SET DEFAULT #{from};"]
+        ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} SET DEFAULT #{from};"]
       else
-        ["ALTER TABLE #{@table} ALTER COLUMN #{@column_name} DROP DEFAULT;"]
+        ["ALTER TABLE #{@table} ALTER COLUMN #{quote_column(@column_name)} DROP DEFAULT;"]
       end
     end
   end

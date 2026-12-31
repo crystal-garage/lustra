@@ -108,6 +108,9 @@ class Lustra::Migration::Manager
   def apply_all
     with_lock do
       pending = @migrations.reject { |migration| commited?(migration) }.sort_by!(&.uid)
+      # A changed view needs a migration to take effect.
+      next Log.info { "Nothing to do." } if pending.empty?
+
       connections = Lustra::View.migration_connections
 
       if connections.empty?
@@ -116,7 +119,7 @@ class Lustra::Migration::Manager
         # The views are replaced in a transaction, so a migration that cannot
         # run in one gets its own batch and leaves the views in place.
         batches = pending.chunks(&.disable_ddl_transaction?)
-        batches << {false, [] of Lustra::Migration} if batches.empty? || batches.last[0]
+        batches << {false, [] of Lustra::Migration} if batches.last[0]
         batches.each do |outside_transaction, batch|
           outside_transaction ? apply_batch(batch) : apply_with_views(connections.dup, batch)
         end

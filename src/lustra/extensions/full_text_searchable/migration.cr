@@ -40,13 +40,13 @@ class Lustra::Migration::FullTextSearchableOperation < Lustra::Migration::Operat
     src_fields.join(" || ") do |(field_name, field_priority)|
       ensure_priority!(field_priority)
 
-      "setweight(to_tsvector(#{Lustra::Expression[catalog]}, coalesce(#{use_new && "new." || ""}#{field_name}, ''))," +
+      "setweight(to_tsvector(#{Lustra::Expression[catalog]}, coalesce(#{use_new && "new." || ""}#{quote_column(field_name)}, ''))," +
         " #{Lustra::Expression[field_priority]})"
     end
   end
 
   private def print_trigger : Array(String)
-    op = "new.#{dest_field} := #{print_concat_rules};"
+    op = "new.#{quote_column(dest_field)} := #{print_concat_rules};"
 
     cr_fn = <<-SQL
       CREATE OR REPLACE FUNCTION #{function_name}() RETURNS trigger AS $$

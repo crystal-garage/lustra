@@ -156,10 +156,10 @@ module Lustra::Migration
       fkey_operations.map do |x|
         [
           "FOREIGN KEY",
-          "(" + x.fields.join(", ") + ")",
+          "(" + x.fields.join(", ") { |field| quote_column(field) } + ")",
           "REFERENCES",
           x.table,
-          "(" + x.foreign_fields.join(", ") + ")",
+          "(" + x.foreign_fields.join(", ") { |field| quote_column(field) } + ")",
           "ON DELETE",
           x.on_delete,
         ].compact.join(" ")
@@ -167,7 +167,12 @@ module Lustra::Migration
     end
 
     private def print_indexes
+      columns = column_operations.map(&.column)
+
       index_operations.map do |x|
+        # Other fields are SQL expressions, such as `lower(name)`.
+        fields = x.fields.map { |field| columns.includes?(field) ? quote_column(field) : field }
+
         [
           "CREATE",
           (x.unique ? "UNIQUE" : nil),
@@ -176,7 +181,7 @@ module Lustra::Migration
           "ON",
           full_name,
           (x.using ? "USING #{x.using}" : nil),
-          "(#{x.fields.join(", ")})",
+          "(#{fields.join(", ")})",
         ].compact.join(" ")
       end
     end
@@ -184,7 +189,7 @@ module Lustra::Migration
     private def print_columns
       column_operations.map do |x|
         [
-          x.column,
+          quote_column(x.column),
           x.type + (x.array ? "[]" : ""),
           x.null ? nil : "NOT NULL",
           !x.default.nil? ? "DEFAULT #{x.default}" : nil,
@@ -197,7 +202,7 @@ module Lustra::Migration
       column_operations.compact_map do |x|
         next unless x.comment
 
-        col = Lustra::SQL.escape(x.column)
+        col = quote_column(x.column)
         txt = x.comment.as(String).gsub("'", "''")
 
         "COMMENT ON COLUMN #{full_name}.#{col} IS '#{txt}'"

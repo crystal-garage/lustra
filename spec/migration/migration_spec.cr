@@ -98,6 +98,29 @@ module MigrationSpec
     end
   end
 
+  class ColumnNamesMigration5312363
+    include Lustra::Migration
+
+    def change(dir)
+      create_table("column_names") do |t|
+        t.column "order", "int", index: true
+        t.column "\"group\"", "int"
+        t.column "userId", "string", unique: true
+        t.references to: "column_names", name: "user", null: true
+        t.index ["order", "lower(\"userId\")"]
+        t.full_text_searchable on: "userId"
+      end
+
+      add_column "column_names", "limit", "int", nullable: true, comment: "Quoted"
+      change_column_type "column_names", "limit", "int", "bigint"
+      change_column_null "column_names", "limit", false, "0"
+      change_column_default "column_names", "limit", {from: nil, to: "0"}
+      change_column_comment "column_names", "limit", {from: "Quoted", to: nil}
+      rename_column "column_names", "limit", "offset"
+      drop_column "column_names", "group", "int"
+    end
+  end
+
   class ConstraintMigration5312359
     include Lustra::Migration
 
@@ -186,6 +209,22 @@ module MigrationSpec
           {"name" => "first", "note" => "a"},
           {"name" => "second", "note" => "b"},
         ])
+      end
+    end
+  end
+
+  describe "Migration column names" do
+    it "accepts reserved words and capital letters" do
+      temporary do
+        reinit_migration_manager
+        ColumnNamesMigration5312363.new.apply
+
+        Lustra::SQL.insert("column_names", {order: 1, userId: "a"}).execute
+        Lustra::SQL.select.from("column_names").fetch_first!.keys
+          .should eq(["id", "order", "userId", "user", "full_text_vector", "offset"])
+
+        ColumnNamesMigration5312363.new.apply(Lustra::Migration::Direction::Down)
+        Lustra::SQL.select.from("pg_tables").where(tablename: "column_names").count.should eq(0)
       end
     end
   end
@@ -464,6 +503,29 @@ module MigrationSpec
         Lustra::SQL.select("value").from("migration_original").scalar(Int32).should eq(2)
       end
       manager.migrations_up.should be_empty
+    ensure
+      Lustra::View.clear
+    end
+
+    it "keeps the views when no migration is pending" do
+      temporary do
+        manager = TestManager.new
+        manager.add(Migration1.new)
+        Lustra::View.register(:migration_times) do |view|
+          view.materialized true
+          view.query "SELECT clock_timestamp()::text AS time"
+        end
+        time = -> { Lustra::SQL.select("time").from("migration_times").scalar(String) }
+
+        manager.apply_all
+        first = time.call
+        manager.apply_all
+        time.call.should eq(first)
+
+        manager.add(RecordingMigration.new(5312364_i64, [] of String))
+        manager.apply_all
+        time.call.should_not eq(first)
+      end
     ensure
       Lustra::View.clear
     end
