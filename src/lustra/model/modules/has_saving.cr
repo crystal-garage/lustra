@@ -65,6 +65,41 @@ module Lustra::Model::HasSaving
 
   getter? persisted : Bool
 
+  @saved_changes : Hash(String, Tuple(Lustra::SQL::Any, Lustra::SQL::Any))?
+
+  # Returns the changes that the last successful save wrote, with their [old_value, new_value].
+  # Use it after a save, when `changes` is empty again.
+  #
+  # ```
+  # user.first_name = "Jane"
+  # user.save!
+  # user.saved_changes # => {"first_name" => {"John", "Jane"}}
+  # ```
+  #
+  # It is also available in the `after(:create)`, `after(:update)` and `after(:save)` callbacks.
+  # A save without changes and `reload` make it empty. After an insert it contains the assigned
+  # columns and the primary key, but not the other defaults of the database.
+  def saved_changes : Hash(String, Tuple(Lustra::SQL::Any, Lustra::SQL::Any))
+    @saved_changes || {} of String => Tuple(Lustra::SQL::Any, Lustra::SQL::Any)
+  end
+
+  # Returns `true` if the last successful save wrote changes.
+  def saved_changes? : Bool
+    !saved_changes.empty?
+  end
+
+  # Returns `true` if the last successful save changed the column.
+  #
+  # ```
+  # after(:save) do |model|
+  #   user = model.as(User)
+  #   user.send_confirmation if user.saved_change_to_attribute?(:email)
+  # end
+  # ```
+  def saved_change_to_attribute?(name : Symbol | String) : Bool
+    saved_changes.has_key?(name.to_s)
+  end
+
   # Save the model. If the model is already persisted, it calls an `UPDATE`
   # query. If the model is not persisted, it calls `INSERT`.
   #
@@ -173,6 +208,7 @@ module Lustra::Model::HasSaving
 
     @attributes.clear
     clear_change_flags
+    @saved_changes = nil
     @persisted = true
 
     self
@@ -409,7 +445,9 @@ module Lustra::Model::HasSaving
       save_built_associations if save_associations
 
       if persisted?
-        unless update_h.empty?
+        if update_h.empty?
+          @saved_changes = nil
+        else
           with_triggers(:update) do
             Lustra::SQL.rollback unless save_main_model(on_conflict)
           end
@@ -452,6 +490,8 @@ module Lustra::Model::HasSaving
   end
 
   private def save_main_model(on_conflict : (Lustra::SQL::InsertQuery ->)? = nil)
+    written_changes = changes
+
     if persisted?
       h = update_h
 
@@ -467,8 +507,14 @@ module Lustra::Model::HasSaving
 
       reset(hash)
       @persisted = true
+
+      if self.responds_to?(:__pkey_column__)
+        primary_key = self.__pkey_column__
+        written_changes[primary_key.name] ||= {nil.as(Lustra::SQL::Any), primary_key.to_sql_value}
+      end
     end
 
+    @saved_changes = written_changes
     true
   end
 

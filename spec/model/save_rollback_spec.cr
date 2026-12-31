@@ -122,6 +122,7 @@ module SaveRollbackSpec
         Employee.find!(employee.id).name.should eq("John")
         employee.persisted?.should be_true
         employee.name_column.changed?.should be_true
+        employee.saved_changes["name"].should eq({nil, "John"}) # From the insert, not from the failed update
         employee.save!
         Employee.find!(employee.id).name.should eq("Jane")
       end

@@ -35,6 +35,12 @@ class Lustra::Model::Column(T, C)
     C.to_db(value(default))
   end
 
+  # :nodoc:
+  # `x` as `Model#changes` shows it: a type that is not a database type is converted.
+  def change_value(x : T) : Lustra::SQL::Any
+    x.is_a?(Lustra::SQL::Any) ? x : C.to_db(x)
+  end
+
   # Returns the current value of this column or `default` if the value is undefined.
   def value(default : X) : T | X forall X
     defined? ? @value.as(T) : default

@@ -8,6 +8,35 @@ module ModelSpec
     column name : String
   end
 
+  struct Money
+    getter cents : Int64
+
+    def initialize(@cents : Int64)
+    end
+  end
+
+  module MoneyConverter
+    def self.to_column(x) : Money?
+      case x
+      when Money then x
+      when Int64 then Money.new(x)
+      end
+    end
+
+    def self.to_db(x : Money?)
+      x.try(&.cents)
+    end
+  end
+
+  Lustra::Model::Converter.add_converter("ModelSpec::Money", ModelSpec::MoneyConverter)
+
+  class PricedProduct
+    include Lustra::Model
+
+    primary_key
+    column price : Money
+  end
+
   describe "Lustra::Model" do
     context "fields management" do
       it "raises helpful error when primary key is missing" do
@@ -1879,6 +1908,67 @@ module ModelSpec
             audit_log.size.should eq(2)
             audit_log["first_name"].should eq({"John", "Jane"})
             audit_log["last_name"].should eq({"Doe", "Smith"})
+          end
+        end
+
+        it "shows a custom type in its database form in changes" do
+          product = PricedProduct.new({id: 1, price: Money.new(5)}, persisted: true)
+          product.price = Money.new(7)
+          product.changes.should eq({"price" => {5, 7}})
+        end
+
+        it "returns what an insert and an update wrote in saved_changes" do
+          temporary do
+            reinit_example_models
+
+            user = User.new({first_name: "John"})
+            user.saved_changes?.should be_false
+
+            user.save!
+            user.saved_changes["id"].should eq({nil, user.id})
+            user.saved_changes["first_name"].should eq({nil, "John"})
+            user.changes.empty?.should be_true
+
+            user.update!(first_name: "Jane")
+            user.saved_changes["first_name"].should eq({"John", "Jane"})
+            user.saved_change_to_attribute?(:first_name).should be_true
+            user.saved_change_to_attribute?(:id).should be_false
+          end
+        end
+
+        it "clears saved_changes after a save without changes and after reload" do
+          temporary do
+            reinit_example_models
+
+            user = User.create!({first_name: "John"})
+            user.save!
+            user.saved_changes?.should be_false
+
+            user.update!(first_name: "Jane")
+            user.reload.saved_changes?.should be_false
+          end
+        end
+
+        it "fills saved_changes before the after callbacks" do
+          temporary do
+            reinit_example_models
+
+            user = User.create!({first_name: "John"})
+            seen = [] of Bool
+            callback = ->(model : Lustra::Model) do
+              seen << model.as(User).saved_change_to_attribute?(:first_name) if model.same?(user)
+              nil
+            end
+            events = [:update, :save]
+            events.each { |event| User.after(event, &callback) }
+
+            begin
+              user.update!(first_name: "Jane")
+            ensure
+              events.each { |event| Lustra::Model::EventManager::EVENT_CALLBACKS[{User.name, :after, event}]?.try(&.delete(callback)) }
+            end
+
+            seen.should eq([true, true])
           end
         end
       end

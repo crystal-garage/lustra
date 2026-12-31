@@ -354,6 +354,7 @@ module Lustra::Model::HasColumns
         super
       {% end %}
       was_persisted = @persisted
+      previous_saved_changes = @saved_changes
       saved_associations = built_associations.transform_values(&.dup) if has_built_associations?
       {% for name, settings in COLUMNS %}
         saved_{{ settings[:crystal_variable_name] }}_column = @{{ settings[:crystal_variable_name] }}_column.dup
@@ -367,6 +368,7 @@ module Lustra::Model::HasColumns
 
       connection._save_rollbacks << ->{
         @persisted = was_persisted
+        @saved_changes = previous_saved_changes
         if saved_associations
           @built_associations = saved_associations
         else
@@ -421,13 +423,13 @@ module Lustra::Model::HasColumns
 
       {% for name, settings in COLUMNS %}
         if @{{ settings[:crystal_variable_name] }}_column.changed?
-          old_val = @{{ settings[:crystal_variable_name] }}_column.old_value
-          new_val = @{{ settings[:crystal_variable_name] }}_column.value
+          column = @{{ settings[:crystal_variable_name] }}_column
+          old_val = column.old_value
 
           if !old_val.is_a?(Lustra::Model::Column::UnknownClass)
-            changes_hash[{{ settings[:db_column_name] }}] = {old_val.as(Lustra::SQL::Any), new_val.as(Lustra::SQL::Any)}
+            changes_hash[{{ settings[:db_column_name] }}] = {column.change_value(old_val), column.change_value(column.value)}
           elsif !persisted?
-            changes_hash[{{ settings[:db_column_name] }}] = {nil.as(Lustra::SQL::Any), new_val.as(Lustra::SQL::Any)}
+            changes_hash[{{ settings[:db_column_name] }}] = {nil.as(Lustra::SQL::Any), column.change_value(column.value)}
           end
         end
       {% end %}

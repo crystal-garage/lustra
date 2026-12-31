@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Collection#update_all` and `Collection#delete_all` accept typed PostgreSQL `RETURNING` projections.
 - Associations support polymorphic `has_many ..., as:`, union targets in `belongs_to ..., polymorphic: true`, and concrete aliases with `polymorphic_type:`. Polymorphic associations support eager loading.
 - Queries can filter by association presence with `where.associated` and `where.missing`, and select related record counts with `with_count`. For polymorphic `belongs_to` associations, these methods require a concrete alias declared with `polymorphic_type:`.
+- Added `saved_changes`, `saved_changes?`, and `saved_change_to_attribute?`, as in Rails. They return what the last save wrote, also in `after` callbacks.
 - Added `Lustra::SQL.notify(channel, payload)`, which sends a PostgreSQL notification.
 - Added `Model#modified?`, which returns `true` for new records and records with unsaved changes.
 - Added typed `Collection#sum` and the `after?` and `before?` expression predicates.
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `changes` compiles for models with custom converter types. It returns the database form of these values.
 - `Model#reset` accepts a hash with symbol keys. It did not compile before.
 - The migration manager now rejects duplicate migration IDs before it accesses the database. The error lists each duplicate ID once.
 - `migrate rollback` now rolls back the last remaining migration and does nothing when no migrations are applied. A count equal to or greater than the number of applied migrations rolls them all back.
