@@ -30,7 +30,8 @@ struct Lustra::Interval
     @minutes = span.minutes || 0
     @seconds = span.seconds || 0
     @milliseconds = span.milliseconds || 0
-    @microseconds = (span.microseconds || 0).to_i64
+    # `Time::Span#microseconds` includes the milliseconds.
+    @microseconds = span.microseconds.to_i64 - @milliseconds * 1_000
   end
 
   def initialize(span : Time::MonthSpan)

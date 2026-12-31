@@ -9,6 +9,7 @@ module BCryptSpec
     def change(dir)
       create_table(:bcrypt_users, id: :uuid) do |t|
         t.column "encrypted_password", "string"
+        t.column "old_password", "string"
       end
     end
   end
@@ -21,6 +22,7 @@ module BCryptSpec
     self.table = "bcrypt_users"
 
     column encrypted_password : Crypto::Bcrypt::Password
+    column old_password : Crypto::Bcrypt::Password?
   end
 
   def self.reinit!
@@ -80,6 +82,19 @@ module BCryptSpec
 
         User.query.first!.encrypted_password.verify(old_password).should be_false
         User.query.first!.encrypted_password.verify(new_password).should be_true
+      end
+    end
+
+    it "clears a nilable password" do
+      temporary do
+        reinit!
+
+        password = Crypto::Bcrypt::Password.create("abcd")
+        user = User.create!({encrypted_password: password, old_password: password})
+        user.update!(old_password: nil)
+
+        User.query.where(old_password: nil).count.should eq 1
+        User.query.first!.old_password.should be_nil
       end
     end
 

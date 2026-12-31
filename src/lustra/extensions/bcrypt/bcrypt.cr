@@ -13,12 +13,7 @@ module Lustra::Model::Converter::BcryptPasswordConverter
   end
 
   def self.to_db(x : ::Crypto::Bcrypt::Password?)
-    case x
-    when ::Crypto::Bcrypt::Password?
-      x.to_s
-    when Nil
-      nil
-    end
+    x.try(&.to_s)
   end
 end
 

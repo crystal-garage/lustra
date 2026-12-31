@@ -47,6 +47,17 @@ module EnumSpec
       end
     end
 
+    it "clears a nilable enum" do
+      temporary do
+        reinit_example_models
+
+        user = User.create!({first_name: "John", gender: GenderType::Male})
+        user.update!(gender: nil)
+
+        User.query.first!.gender.should be_nil
+      end
+    end
+
     it "export to json" do
       temporary do
         reinit_example_models

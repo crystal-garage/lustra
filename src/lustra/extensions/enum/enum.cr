@@ -161,7 +161,7 @@ module Lustra
           end
 
           def self.to_db(x : ::\{{@type}}?)
-            x.to_s
+            x.try(&.to_s)
           end
         end
 

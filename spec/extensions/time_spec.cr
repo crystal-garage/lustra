@@ -72,6 +72,16 @@ module IntervalSpec
       (now - i).to_unix.should eq((now - 1.month + 1.day - 12.minute).to_unix)
     end
 
+    it "keeps the fraction of a second" do
+      now = Time.utc(2026, 1, 1)
+
+      [1_500_000, 1_234_567, -1_234_567].each do |microseconds|
+        span = microseconds.microseconds
+
+        (now + Lustra::Interval.new(span)).should eq(now + span)
+      end
+    end
+
     it "be used in expression engine" do
       IntervalModel.query.where do
         (created_at - Lustra::Interval.new(months: 1)) > updated_at
