@@ -864,6 +864,23 @@ module WhereSpec
       end
     end
 
+    it "finds NULL rows when a list contains nil" do
+      temporary do
+        reinit_example_models
+        User.create!(id: 1, first_name: "John", last_name: "Doe")
+        User.create!(id: 2, first_name: "Jane", last_name: nil)
+        User.create!(id: 3, first_name: "Bob", last_name: "Smith")
+        query = User.query.order_by(:id)
+
+        query.dup.where(last_name: ["Doe", nil]).map(&.id).should eq([1, 2])
+        query.dup.where { last_name.in?(["Doe", nil]) }.map(&.id).should eq([1, 2])
+        query.dup.where(last_name: [nil]).map(&.id).should eq([2])
+
+        query.dup.where.not(last_name: ["Doe", nil]).map(&.id).should eq([3])
+        query.dup.where.not(last_name: [nil]).map(&.id).should eq([1, 3])
+      end
+    end
+
     context "raw conditions that contain OR" do
       it "keeps the other conditions" do
         temporary do
