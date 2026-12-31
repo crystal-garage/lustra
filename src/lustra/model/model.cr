@@ -25,6 +25,11 @@ module Lustra::Model
 
   getter cache : Lustra::Model::QueryCache?
 
+  # :nodoc:
+  # The record whose `has_many` or `has_one` relation returned this one.
+  # A `belongs_to` relation that points to it returns it without a query.
+  property _inverse_parent : Lustra::Model?
+
   # Alias method for primary key.
   #
   # If `Model#id` IS the primary key, then calling `Model#__pkey__` is exactly the same as `Model#id`.

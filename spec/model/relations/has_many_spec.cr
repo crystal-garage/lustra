@@ -601,6 +601,93 @@ describe "Lustra::Model::Relations::HasMany" do
     end
   end
 
+  context "Parent of the related records" do
+    it "is the owner of the collection" do
+      temporary do
+        reinit_example_models
+        user = User.create!(first_name: "John")
+        Post.create!(title: "Loaded", user_id: user.id)
+        appended = Post.new({title: "Appended"})
+        user.posts << appended
+
+        appended.user.should be(user)
+        user.posts.create!(title: "Created").user.should be(user)
+        user.posts.build(title: "Built").user.should be(user)
+        user.posts.where { title == "Loaded" }.first!.user.should be(user)
+        user.posts.each(&.user.should(be(user)))
+
+        eager = User.query.with_posts.first!
+        eager.posts.each(&.user.should(be(eager)))
+      end
+    end
+
+    it "is loaded when the foreign key points to another record" do
+      temporary do
+        reinit_example_models
+        john = User.create!(first_name: "John")
+        jane = User.create!(first_name: "Jane")
+        Post.create!(title: "Post", user_id: john.id)
+
+        post = john.posts.first!
+        post.user_id = jane.id
+        post.user.first_name.should eq("Jane")
+      end
+    end
+
+    it "keeps the associations that the query eager loads" do
+      temporary do
+        reinit_example_models
+        user = User.create!(first_name: "John")
+        Post.create!(title: "Post", user_id: user.id)
+
+        parent = user.posts.with_user(&.with_posts).first!.user
+        parent.should_not be(user)
+        parent.cache.not_nil!.active?("posts").should be_true
+      end
+    end
+
+    it "is not inserted again after it was deleted" do
+      temporary do
+        reinit_example_models
+        employee = Employee.create!(name: "John")
+        employee.pictures.create!(name: "Photo")
+        picture = employee.pictures.first!
+        picture.imageable.should be(employee)
+
+        employee.delete
+        picture.update!(name: "Changed")
+        Employee.query.count.should eq(0)
+      end
+    end
+
+    it "keeps unsaved changes when the relation touches the parent" do
+      temporary do
+        reinit_example_models
+        user = User.create!(first_name: "John")
+        post = PostWithTouch.create!({title: "Post", user_id: user.id})
+        post._inverse_parent = user
+        user.first_name = "Unsaved"
+
+        post.update!(title: "Changed")
+        user.first_name.should eq("Unsaved")
+      end
+    end
+
+    it "respects the type of a polymorphic relation" do
+      temporary do
+        reinit_example_models
+        employee = Employee.create!(name: "John")
+        product = Product.create!(name: "Lamp")
+        picture = employee.pictures.create!(name: "Photo")
+        picture.imageable.should be(employee)
+
+        picture.imageable_type = "Product"
+        picture.imageable_id = product.id
+        picture.imageable.as(Product).name.should eq("Lamp")
+      end
+    end
+  end
+
   context "Eager loading with has_many" do
     describe "eager loading" do
       it "can eager load posts" do

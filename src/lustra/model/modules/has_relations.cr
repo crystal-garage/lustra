@@ -267,6 +267,7 @@ module Lustra::Model::HasRelations
     # Clear the query cache and all cached belongs_to associations.
     def invalidate_caching : self
       @cache = nil
+      @_inverse_parent = nil
       {% for name, settings in RELATIONS %}
         {% if settings[:relation_type] == :belongs_to %}
           @_cached_{{ name }} = nil

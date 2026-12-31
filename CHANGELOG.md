@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Collection#update_all` and `Collection#delete_all` accept typed PostgreSQL `RETURNING` projections.
 - Associations support polymorphic `has_many ..., as:`, union targets in `belongs_to ..., polymorphic: true`, and concrete aliases with `polymorphic_type:`. Polymorphic associations support eager loading.
 - Queries can filter by association presence with `where.associated` and `where.missing`, and select related record counts with `with_count`. For polymorphic `belongs_to` associations, these methods require a concrete alias declared with `polymorphic_type:`.
+- Records returned by `has_many` and `has_one` know their parent, like the automatic `inverse_of` in Rails: `user.posts.first!.user` returns `user` itself without a query. A `belongs_to` with `touch:` still loads its own copy.
 - Added `saved_changes`, `saved_changes?`, and `saved_change_to_attribute?`, as in Rails. They return what the last save wrote, also in `after` callbacks.
 - Added `Lustra::SQL.notify(channel, payload)`, which sends a PostgreSQL notification.
 - Added `Model#modified?`, which returns `true` for new records and records with unsaved changes.

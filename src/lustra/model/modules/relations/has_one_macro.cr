@@ -29,12 +29,14 @@ module Lustra::Model::Relations::HasOneMacro
       cache = @cache
 
       if cache && cache.active?("{{ method_name }}")
-        arr = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }})
-        arr.first?
+        record = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }}).first?
       else
         query = ({{ relation_type }}).query.where { raw(%foreign_key) == %primary_key }.limit(1)
-        query.first?
+        record = query.first?
       end
+
+      record.try(&._inverse_parent=(self))
+      record
     end
 
     # Return the related model `{{ method_name }}`,

@@ -48,14 +48,38 @@ module Lustra::Model::Relations::BelongsToMacro
             @_cached_{{ method_name }} = nil
             @cache = nil
           end
+        elsif !@_bt_pending_{{ method_name }} && cached.same?(@_inverse_parent)
+          # The parent was deleted. Saving this record must not insert it again.
+          @_cached_{{ method_name }} = nil
         end
       end
+    end
+
+    # The parent that returned this record, when the foreign key points to it.
+    private def _bt_inverse_{{ method_name }} : {{ relation_type }}?
+      {% unless touch %} # A touch reloads the parent, which would discard its unsaved changes.
+        parent = @_inverse_parent
+        # Crystal does not narrow a module type to a union in one check.
+        return unless {{ (polymorphic_types || [relation_type]).map { |type| "parent.is_a?(#{type})" }.join(" || ").id }}
+        return unless parent.persisted?
+        return if @cache.try(&.active?("{{ method_name }}"))
+
+        parent_key = parent.__pkey_column__.value(nil)
+        return if parent_key.nil? || @{{ foreign_key.id }}_column.value(nil) != parent_key
+        {% if polymorphic %}
+          return if @{{ type_key.id }}_column.value(nil) != parent.class.name
+        {% elsif polymorphic_type %}
+          return if @{{ fixed_type_key.id }}_column.value(nil) != {{ polymorphic_type }}
+        {% end %}
+
+        parent
+      {% end %}
     end
 
     # The method {{ method_name }} is a `belongs_to` relation to {{ relation_type }}
     def {{ method_name }} : {{ relation_type_nilable }}
       _bt_check_cached_{{ method_name }}
-      if cached = @_cached_{{ method_name }}
+      if cached = (@_cached_{{ method_name }} ||= _bt_inverse_{{ method_name }})
         cached
       else
         cache = @cache

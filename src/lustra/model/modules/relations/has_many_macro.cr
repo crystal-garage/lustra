@@ -51,21 +51,23 @@ module Lustra::Model::Relations::HasManyMacro
 
       if cache && cache.active?("{{ method_name }}")
         arr = cache.hit("{{ method_name }}", %primary_key, {{ relation_type }})
+        arr.each(&._inverse_parent=(self))
         query.with_cached_result(arr, {cache, "{{ method_name }}"})
       end
 
       query.append_operation = -> (x : {{ relation_type }}) {
         x.invalidate_caching if x.persisted?
         x.set(query.tags)
+        x._inverse_parent = self
         x.save! if x.modified?
 
         x
       }
       query.run_append_operation_after_create = false
 
-      # Set parent model context for autosave functionality
+      query.parent_model = self
+
       {% if autosave %}
-        query.parent_model = self
         query.association_name = "{{ method_name }}"
         query.autosave = true
       {% end %}

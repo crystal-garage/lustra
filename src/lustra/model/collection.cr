@@ -214,7 +214,7 @@ module Lustra::Model
     # :nodoc:
     property unlink_operation : Proc(T, T)?
 
-    # Parent model context for autosave functionality.
+    # The record that this relation belongs to.
     property parent_model : Lustra::Model?
     property association_name : String?
     property? autosave : Bool = false
@@ -368,7 +368,9 @@ module Lustra::Model
     end
 
     private def build_fetched_model(hash : Hash(String, Lustra::SQL::Any), fetch_columns : Bool) : T
-      Lustra::Model::Factory.build(T, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache)
+      model = Lustra::Model::Factory.build(T, hash, persisted: true, fetch_columns: fetch_columns, cache: @cache)
+      model._inverse_parent = parent_model
+      model
     end
 
     private def fetch_models(fetch_columns : Bool) : Array(T)
@@ -438,6 +440,7 @@ module Lustra::Model
 
       r = Lustra::Model::Factory.build(T, str_hash, persisted: false)
       r.set(tuple) if set_tuple
+      r._inverse_parent = parent_model
 
       yield(r)
 

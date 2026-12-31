@@ -42,6 +42,19 @@ describe "Lustra::Model::Relations::HasOne" do
         end
       end
 
+      it "returns the owner as the parent of the related record" do
+        temporary do
+          reinit_example_models
+          user = User.create!({first_name: "John"})
+          UserInfo.create!({registration_number: 123, user_id: user.id})
+
+          user.info!.user.should be(user)
+
+          eager = User.query.with_info.first!
+          eager.info!.user.should be(eager)
+        end
+      end
+
       it "can eager load user_info" do
         temporary do
           reinit_example_models
